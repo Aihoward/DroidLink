@@ -1,0 +1,4 @@
+# Benchmark results
+No v3.7/v4 gameplay benchmark samples exist. No median/p95/p99 latency improvement is claimed. LatencyWindow synthetic correctness checks passed; they are not performance measurements. Android app tests/build pending.
+
+For every run record commit, APK SHA256, device models/OS, refresh rate, game/version/scene, controller profile, capture resolution/FPS, bitrate/audio, route, thermal start/end, power mode, network conditioner config/seed, duration and logging state. Store individual raw scoped samples and sample count, not only percentiles.

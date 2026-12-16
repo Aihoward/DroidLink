@@ -1,0 +1,2 @@
+# v4 development changelog
+Unreleased, incomplete. Created isolated feat/v4.0-project-ghost branch from exact v3.7 source. Added bounded local controller-handler percentile instrumentation with standalone JVM correctness checks. Clarified ACK estimate log field. Added initial audit, recovery notes and benchmark procedure. No profile/codec/transport defaults changed. No published APK, device measurements or verified recomp support.

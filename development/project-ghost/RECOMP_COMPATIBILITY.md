@@ -1,0 +1,6 @@
+# Recomp compatibility
+Backend inspection: JNI creates distinct Linux uinput devices named per remote slot, USB identity 045e:028e. This is real device registration, not ordinary app-local event dispatch. Android device IDs are assigned by Android and do not guarantee a game's player order. Generic profile uses ABS_X/Y, RX/RY, Z/RZ triggers and HAT0; Dolphin profile has dedicated mapping. /dev/uinput must be writable through legitimate privileged configuration. Without it the app falls back to transport-only/permission-required; no non-root compatibility claim.
+No JoyLink component identified in initial file inventory; full history audit pending.
+
+No game currently qualifies for a verified compatibility matrix. DBZ recomp/native Android, Strikers recomp/native Android, Mario Kart 64 recomp and other N64/SDL candidates remain unverified research leads, not supported titles. Verify upstream existence, Android artifact and local multiplayer before adding a row. No device tests performed.
+For each qualified game record upstream URL/version/build hash, Android/SDL version, host controller, separate remote device ID/descriptor, P1/P2 independence, sticks, triggers, simultaneous inputs, hotplug, reconnect, neutral on disconnect and internal multiplayer. Distinguish source-verified multiplayer from physically tested controller compatibility.
