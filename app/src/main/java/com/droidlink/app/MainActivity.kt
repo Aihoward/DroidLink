@@ -1735,6 +1735,8 @@ class MainActivity : ComponentActivity() {
         else -> "WebRTC: $state"
     }
 
+    private val controlHandlerDurations = LatencyWindow(512)
+
     private fun handleControlMessage(playerSlot: Int?, replyRtc: WebRtcManager, message: String) {
         val started = android.os.SystemClock.elapsedRealtimeNanos()
         playerSlot?.takeIf { remoteInputSessions[it] == null || controllerBackends[it] == null }
@@ -1743,7 +1745,9 @@ class MainActivity : ComponentActivity() {
         if (input == null) handleControlMessageInternal(playerSlot, replyRtc, null, message)
         else synchronized(input) { handleControlMessageInternal(playerSlot, replyRtc, input, message) }
         val elapsedMicros = (android.os.SystemClock.elapsedRealtimeNanos() - started) / 1_000L
-        if (++controlThreadLogCounter % 120 == 1) Log.d(TAG, "CONTROL_THREAD_SUMMARY: player=${playerSlot?.let { "P$it" } ?: "local"} packets=$controlThreadLogCounter handlerMs=${elapsedMicros / 1000.0}")
+        controlHandlerDurations.recordMicros(elapsedMicros)
+        if (++controlThreadLogCounter % 120 == 1) Log.d(TAG, "GHOST_CONTROL_HANDLER_US: ${controlHandlerDurations.snapshotJson()} scope=local-handler includes=parse+lock+injection+ack excludes=network+game+display")
+        if (controlThreadLogCounter % 120 == 1) Log.d(TAG, "CONTROL_THREAD_SUMMARY: player=${playerSlot?.let { "P$it" } ?: "local"} packets=$controlThreadLogCounter handlerMs=${elapsedMicros / 1000.0}")
     }
 
     private fun handleControlMessageInternal(playerSlot: Int?, replyRtc: WebRtcManager, input: RemoteInputSession?, message: String) {
@@ -1774,7 +1778,7 @@ class MainActivity : ComponentActivity() {
                 recentControllerLatencies.addLast(estimatedEndToEnd)
                 while (recentControllerLatencies.size > 128) recentControllerLatencies.removeFirst()
                 recordControllerPacketAge(packetAge)
-                if (++controllerAckLogCounter % 20 == 1) Log.d(TAG, "CONTROL_LATENCY_SUMMARY: e2eMs=$estimatedEndToEnd packetAgeMs=$packetAge captureMs=$captureMs networkMs=${roundTrip / 2L} injectMs=$injectMs")
+                if (++controllerAckLogCounter % 20 == 1) Log.d(TAG, "CONTROL_LATENCY_SUMMARY: estimatedControlPathMs=$estimatedEndToEnd packetAgeMs=$packetAge captureMs=$captureMs networkMs=${roundTrip / 2L} injectMs=$injectMs")
             }
             "KEY" -> {
                 val remote = input ?: return

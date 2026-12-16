@@ -19,3 +19,9 @@ Tracked Firebase resource configuration exists; values deliberately not printed.
 
 ## Rollback
 All work is isolated from main. Review git diff and commits. Revert individual Ghost commits on this branch to return to stable behavior; retain this worktree and never reset/delete user edits. No remote refs changed.
+
+Toolchain correction: gradle/gradle-daemon-jvm.properties pins daemon Java 25; wrapper provisioned Temurin 25.0.3 automatically. JAVA_HOME 21 is the launcher and standalone-check JDK. AGP selected Build Tools 36.0.0 automatically in addition to installed 37.0.0. Run Android builds sequentially to avoid shared SDK/cache contention.
+
+## Completed build milestone
+Pristine v3.7 checkout is clean and passed :app:testDebugUnitTest :app:assembleDebug (78 tests, zero failures). Ghost branch passed identical tasks (78 tests, zero failures/errors). Standalone LatencyWindow and numeric-exporter checks passed. Both debug APKs built locally. Initial NDK installation failures resolved. Android integration compiles, but device execution, overhead measurement, gameplay regressions and compatibility remain untested. APK still identifies as 3.7: this is an instrumentation checkpoint toward v4, not the completed overhaul. No installation, publication or latency improvement claim.
+Next: connect and authorize Odin 3 and a second Android peer; obtain installation permission for these concrete APKs, collect paired baseline trials before tuning. Continue remaining independent audit/research and instrumentation coverage recorded above. Export script added at tools/Export-GhostHandler.ps1.

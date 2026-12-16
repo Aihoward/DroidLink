@@ -33,3 +33,5 @@ No total can be justified yet. Never sum overlapping stats or equate RTT with ga
 https://github.com/moonlight-stream/moonlight-android/blob/master/app/src/main/java/com/limelight/binding/input/ControllerHandler.java
 https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2configuration.html
 Use these to investigate input mapping and encoder/logging tradeoffs; no code copied. Parsec/Steam reference review, audio, lifecycle, power/thermal behavior and complete code coverage remain outstanding.
+
+Additional diagnostic references: https://support.parsec.app/hc/en-us/articles/32381603663636-Stream-Overlay-Stats-and-Logging and https://help.steampowered.com/en/faqs/view/3E3D-BE6B-787D-A5D2 . Both expose stage/network diagnostics as troubleshooting aids; use scoped values in DroidLink and retain unknown values rather than presenting a fabricated total.
