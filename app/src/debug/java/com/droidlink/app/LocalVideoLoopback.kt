@@ -8,7 +8,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Debug-only same-device RTP experiment. Call start/sample/stop from one background executor. */
-class LocalVideoLoopback(private val factory: PeerConnectionFactory, private val startBitrateBps: Int? = null) {
+class LocalVideoLoopback(private val factory: PeerConnectionFactory, private val startBitrateBps: Int? = null,
+    private val decodedSink: VideoSink? = null) {
     private val peers = arrayOfNulls<PeerConnection>(2)
     private val queued = arrayOf(mutableListOf<IceCandidate>(), mutableListOf())
     private var ready = false
@@ -108,7 +109,7 @@ class LocalVideoLoopback(private val factory: PeerConnectionFactory, private val
             if (side == 1 && (state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED)) connected.countDown()
         }
         override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
-            (receiver.track() as? VideoTrack)?.addSink {
+            (receiver.track() as? VideoTrack)?.addSink { frame ->
                 val now = System.nanoTime()
                 synchronized(sinkIntervals) {
                     if (previousSinkNs != 0L) {
@@ -119,6 +120,7 @@ class LocalVideoLoopback(private val factory: PeerConnectionFactory, private val
                     previousSinkNs = now
                 }
                 decoded.incrementAndGet()
+                decodedSink?.onFrame(frame)
             }
         }
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit

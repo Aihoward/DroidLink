@@ -694,6 +694,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable private fun VideoScreen() {
+        DisposableEffect(qualityPreset) {
+            @Suppress("DEPRECATION")
+            val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+            val preference = ScopedClientDisplayPreference(window, currentDisplay)
+            preference.request(qualityPreset)
+            onDispose { preference.restore() }
+        }
         LaunchedEffect(Unit) { Log.d(TAG, "JOIN_ACTIVE_SESSION_SHOWN") }
         Box(Modifier.fillMaxSize()) {
             AndroidView(
@@ -957,6 +964,7 @@ class MainActivity : ComponentActivity() {
                 }
                 SettingInfo("Resolution / FPS", when (qualityPreset) { "Low Latency" -> "720p / 60 FPS target"; "Balanced" -> "720p / Auto FPS"; else -> "Automatic (recommended)" })
                 SettingInfo("Bitrate", "Automatic WebRTC adaptation")
+                SettingInfo("Display refresh", if (qualityPreset == "Low Latency") "Prefers 120 Hz on compatible displays" else "System default")
             }
             SettingSection("AUDIO") {
                 SettingInfo("Game audio", friendlyAudioStatus())
