@@ -52,6 +52,7 @@ class GhostVideoCodecTest {
         val captureStarts = ConcurrentHashMap<Long, Long>()
         val decodeStarts = ConcurrentHashMap<Long, Long>()
         val sequence = ConcurrentHashMap<Long, Int>()
+        val frameCompletions = ConcurrentHashMap<Long, CountDownLatch>()
         val decoded = AtomicInteger()
         val failure = AtomicReference<Throwable?>()
         val initialized = CountDownLatch(1)
@@ -75,6 +76,7 @@ class GhostVideoCodecTest {
                             combinedTimes.recordMicros((now - capture) / 1000)
                         }
                         if (decoded.incrementAndGet() == total) complete.countDown()
+                        frameCompletions.remove(key)?.countDown()
                     })
                 } catch (error: Throwable) { failure.set(error) }
                 finally { initialized.countDown() }
@@ -97,11 +99,14 @@ class GhostVideoCodecTest {
                 }
             })
             encoderInitialized = true
-            val started = SystemClock.uptimeMillis()
+            var nextSubmissionNs = SystemClock.elapsedRealtimeNanos()
+            var firstSubmissionNs = 0L
+            var lastSubmissionNs = 0L
             repeat(total) { index ->
-                val due = started + index * 1000L / 60
-                val wait = due - SystemClock.uptimeMillis()
-                if (wait > 0) SystemClock.sleep(wait)
+                // Isolate codec latency: never replay overdue frames as a burst after a pause.
+                // The separate RTP/stall tests cover real-time throughput and latest-frame dropping.
+                val wait = nextSubmissionNs - SystemClock.elapsedRealtimeNanos()
+                if (wait > 0) TimeUnit.NANOSECONDS.sleep(wait)
                 val luma = buffer.dataY
                 for (y in 0 until height) {
                     // Moving stripes exercise inter-frame changes without allocating per pixel.
@@ -109,7 +114,12 @@ class GhostVideoCodecTest {
                     for (x in 0 until width) luma.put(y * buffer.strideY + x, value)
                 }
                 val timestamp = SystemClock.elapsedRealtimeNanos()
+                if (firstSubmissionNs == 0L) firstSubmissionNs = timestamp
+                lastSubmissionNs = timestamp
+                nextSubmissionNs = timestamp + 16_666_667L
                 val key = timestamp / 1_000_000
+                val frameComplete = CountDownLatch(1)
+                frameCompletions[key] = frameComplete
                 sequence[key] = index
                 captureStarts[key] = timestamp
                 buffer.retain()
@@ -118,12 +128,14 @@ class GhostVideoCodecTest {
                     val type = if (index == 0) EncodedImage.FrameType.VideoFrameKey else EncodedImage.FrameType.VideoFrameDelta
                     assertEquals(VideoCodecStatus.OK, encoder.encode(frame, VideoEncoder.EncodeInfo(arrayOf(type))))
                 } finally { frame.release() }
+                assertTrue("Codec did not finish input frame $index", frameComplete.await(2, TimeUnit.SECONDS))
                 failure.get()?.let { throw it }
             }
             assertTrue("Missing codec output: ${decoded.get()}/$total", complete.await(10, TimeUnit.SECONDS))
             failure.get()?.let { throw it }
             assertTrue("No post-warmup timings matched", combinedTimes.snapshotJson().contains("\"samples\":120"))
-            Log.i("GhostVideoTest", "CODEC_RESULT round=$round surfaceOutput=$surface profile=${codec.params["profile-level-id"]} encoder=${encoder.implementationName} decoder=${decoder.implementationName} frames=${decoded.get()} size=1280x720 requestedFps=60 bitrate=3500000 warmup=$warmup encodeUs=${encodeTimes.snapshotJson()} decodeUs=${decodeTimes.snapshotJson()} combinedUs=${combinedTimes.snapshotJson()} scope=synthetic-I420-codec-callbacks excludes=capture+network+jitter+render+display")
+            val submittedFps = (total - 1) * 1_000_000_000.0 / (lastSubmissionNs - firstSubmissionNs)
+            Log.i("GhostVideoTest", "CODEC_RESULT round=$round surfaceOutput=$surface profile=${codec.params["profile-level-id"]} encoder=${encoder.implementationName} decoder=${decoder.implementationName} frames=${decoded.get()} size=1280x720 requestedFps=60 inputPacing=single-inflight-no-catchup submittedFps=$submittedFps bitrate=3500000 warmup=$warmup encodeUs=${encodeTimes.snapshotJson()} decodeUs=${decodeTimes.snapshotJson()} combinedUs=${combinedTimes.snapshotJson()} scope=synthetic-I420-codec-callbacks excludes=capture+network+jitter+render+display")
         } finally {
             if (encoderInitialized) encoder.release()
             val released = CountDownLatch(1)
