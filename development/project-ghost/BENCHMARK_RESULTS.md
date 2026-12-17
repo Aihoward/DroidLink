@@ -12,3 +12,5 @@ Video checkpoint: 81 unit tests + 5 actual Odin tests passed. Hardware H264 synt
 Capture/buffering: see CAPTURE_BUFFERING_RESULTS.md and ODIN_BUFFER_METRICS.txt. Final local jitter-buffer mean6.473ms; no remote/full-pipeline comparison. 81 unit and8 device tests pass.
 
 Actual user-consented MediaProjection completed:1280x720 for30008ms,3657raw/1800adaptedframes;122sampled source-forward median5us/p9931us. Detailed scope/raw JSON: ODIN_SCREEN_CAPTURE_RESULTS.md and ODIN_SCREEN_CAPTURE_REPORT.json. Capture intervals are cadence, not frame age.
+
+Actual captured-texture hardware encode/local-RTP/decoder run verified:30.010s at1280x720,~60fps,1800encoded/1799decoded,0receiver drops/loss. Whole-run means encode6.592ms/decode2.021ms/jitter-buffer18.213ms. Raw report/interval CSV and scopes: ODIN_SCREEN_STREAM_RESULTS.md. Not physical gameplay or3.7-v4 improvement.
