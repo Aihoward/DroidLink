@@ -302,8 +302,9 @@ class MainActivity : ComponentActivity() {
                 pendingOffer?.invoke()
             } catch (error: Exception) {
                 Log.e(TAG, "Screen share start failed", error)
-                hostStatus = "Screen share error: ${error.message}"
                 sessionStarting = false
+                cleanupSession(deleteHostRoom = true)
+                hostStatus = "Screen share error: ${error.message}"
             } finally {
                 pendingCaptureIntent = null
                 pendingOffer = null
@@ -317,8 +318,10 @@ class MainActivity : ComponentActivity() {
             captureStatus = "Starting screen-share service..."
             ContextCompat.startForegroundService(this, Intent(this, ScreenCaptureService::class.java))
         } else {
-            hostStatus = "Screen capture permission denied"
             pendingCaptureIntent = null; pendingOffer = null; sessionStarting = false
+            // Without capture there is no host stream: remove the room and its listeners instead of leaving it joinable.
+            cleanupSession(deleteHostRoom = true)
+            hostStatus = "Screen capture permission denied"
         }
     }
 
