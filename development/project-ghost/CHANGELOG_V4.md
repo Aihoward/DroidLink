@@ -6,3 +6,5 @@ Debug test APK now installs separately as DroidLink Ghost Test (com.droidlink.ap
 Retain and flush final analog state after the rate-limit window; cancel pending state on reset/change/cleanup. Added scheduler regression tests and Odin instrumented tests. Local results in ODIN_LOCAL_RESULTS.md.
 
 Added physical hardware H264 codec benchmark for CPU and texture decode output. Corrected diagnostics: decode queue setting is a catch-up threshold, not a hard cap. 81 unit tests and 5 Odin tests pass. No video defaults changed; no new video speedup claimed.
+
+Forward capture frames before optional telemetry; isolate diagnostic exceptions; add bounded sampled source-forward durations and fix first FPS window count. Added actual Odin surface/backpressure/local-RTP tests. 81 JVM and8 device tests pass; Ghost updated separately.

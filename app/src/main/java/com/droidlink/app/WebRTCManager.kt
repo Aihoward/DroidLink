@@ -889,29 +889,28 @@ class WebRtcManager(private val context: Context) {
         screenSource!!.adaptOutputFormat(width, height, fps)
         val real = screenSource!!.capturerObserver
         var frames = 0
-        val debug = object : CapturerObserver {
-            override fun onCapturerStarted(success: Boolean) { Log.d(TAG, "Screen capturer started: $success"); real.onCapturerStarted(success) }
-            override fun onCapturerStopped() { Log.d(TAG, "Screen capturer stopped"); real.onCapturerStopped() }
-            override fun onFrameCaptured(frame: VideoFrame) {
-                frames++
-                captureWindowFrames++
-                // Sampling the clock is sufficient for this five-second diagnostic window and
-                // avoids a system-clock call on every captured frame.
-                val now = if (frames == 1 || frames % 30 == 0) android.os.SystemClock.elapsedRealtime() else 0L
-                if (captureWindowStartMs == 0L && now != 0L) captureWindowStartMs = now
-                if (now != 0L && now - captureWindowStartMs >= 5_000L) {
-                    val captureFps = captureWindowFrames * 1_000.0 / (now - captureWindowStartMs)
-                    updateDiagnostics { copy(captureFps = captureFps) }
-                    Log.d(TAG, "VIDEO_CAPTURE_FPS: ${format(captureFps)}")
-                    captureWindowStartMs = now; captureWindowFrames = 0
-                }
-                if (frames == 1) {
-                    Log.d(TAG, "First host video frame captured: ${frame.buffer.width}x${frame.buffer.height}")
-                    updateDiagnostics { copy(resolution = "${frame.buffer.width}×${frame.buffer.height}") }
-                }
-                real.onFrameCaptured(frame)
+        lateinit var debug: ForwardFirstCapturerObserver
+        debug = ForwardFirstCapturerObserver(real, { frame ->
+            frames++
+            captureWindowFrames++
+            // Sampling the clock is sufficient for this five-second diagnostic window and
+            // avoids a system-clock call on every captured frame.
+            val now = if (frames == 1 || frames % 30 == 0) android.os.SystemClock.elapsedRealtime() else 0L
+            if (captureWindowStartMs == 0L && now != 0L) {
+                captureWindowStartMs = now; captureWindowFrames = 0
             }
-        }
+            if (now != 0L && now - captureWindowStartMs >= 5_000L) {
+                val captureFps = captureWindowFrames * 1_000.0 / (now - captureWindowStartMs)
+                updateDiagnostics { copy(captureFps = captureFps) }
+                Log.d(TAG, "VIDEO_CAPTURE_FPS: ${format(captureFps)}")
+                Log.d(TAG, "CAPTURE_FORWARD_US: ${debug.forwardDurations.snapshotJson()} sampleEveryFrames=30 scope=local-source-forward excludes=encode+network+display")
+                captureWindowStartMs = now; captureWindowFrames = 0
+            }
+            if (frames == 1) {
+                Log.d(TAG, "First host video frame captured: ${frame.buffer.width}x${frame.buffer.height}")
+                updateDiagnostics { copy(resolution = "${frame.buffer.width}×${frame.buffer.height}") }
+            }
+        }, { error -> Log.w(TAG, "OPTIONAL_CAPTURE_DIAGNOSTICS_FAILED: frame already forwarded", error) })
         screenCapturer!!.initialize(textureHelper, context.applicationContext, debug)
         screenTrack = currentFactory.createVideoTrack("DROIDLINK_SCREEN", screenSource)
         screenTrack!!.setEnabled(true)

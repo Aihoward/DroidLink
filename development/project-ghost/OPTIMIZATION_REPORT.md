@@ -4,3 +4,5 @@ No runtime optimization accepted. Existing low-latency policies must be benchmar
 First accepted controller correction: replace discard-only analog limiter with one trailing latest-state callback at existing 10ms boundary. Evidence: source-confirmed missing final neutral and deterministic regression tests; real Odin delivery test passed. This removes an unbounded event-silence failure mode, not evidence of lower general network or video latency. See ODIN_LOCAL_RESULTS.md.
 
 Video checkpoint: actual Odin H264 encode/decode paired CPU/texture-output benchmarks and pinned dependency audit completed. Preserved existing texture path/default settings. Corrected misleading hard-queue-limit diagnostics. No claimed new video speedup. See ODIN_VIDEO_RESULTS.md.
+
+Capture callback forwards before optional logging/UI diagnostics; automated Odin test verifies ordering/failure isolation. New source-forward timing sampled1/30. No numerical real-screen speedup claimed. Existing capture coalescing/local native source adaptation validated; no new FIFO or arbitrary buffer-default change.

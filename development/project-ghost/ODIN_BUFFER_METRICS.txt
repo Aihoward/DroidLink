@@ -1,0 +1,2 @@
+12-16 18:21:04.759 10076 10096 I GhostBufferTest: LOCAL_RTP offered=360 inputRequestedHz=120 adaptedTargetHz=60 decodedSinkFrames=171 framesDecoded=171.0 dropped=1.0 jitterBufferIntervalMeanMs=6.473046511627907 scope=single-device-local-ICE excludes=MediaProjection+internet+display
+12-16 18:21:04.917 10076 10091 I GhostBufferTest: CAPTURE_SURFACE produced=31 delivered=3 heldTextureMs=120 latestReached=true callbackAgeUs={"samples":3,"p50Us":295,"p95Us":1929,"p99Us":1929} scope=synthetic-EGL-to-SurfaceTexture excludes=MediaProjection+encode+network+display

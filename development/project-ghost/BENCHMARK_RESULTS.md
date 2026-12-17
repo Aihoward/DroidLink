@@ -8,3 +8,5 @@ Build validation completed: 78 Android local JVM unit tests passed on each sourc
 Latest controller correction: 81 unit tests and four Odin tests pass. Actual scoped local samples in ODIN_LOCAL_RESULTS.md and ODIN_LOCAL_METRICS.txt; no remote comparison or input-to-screen result.
 
 Video checkpoint: 81 unit tests + 5 actual Odin tests passed. Hardware H264 synthetic CPU/texture-output paired timings and scoped raw results: ODIN_VIDEO_RESULTS.md / ODIN_VIDEO_METRICS.txt. Not a stable-vs-Ghost remote comparison.
+
+Capture/buffering: see CAPTURE_BUFFERING_RESULTS.md and ODIN_BUFFER_METRICS.txt. Final local jitter-buffer mean6.473ms; no remote/full-pipeline comparison. 81 unit and8 device tests pass.
