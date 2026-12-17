@@ -9,9 +9,9 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![WebRTC](https://img.shields.io/badge/Streaming-WebRTC-55ff33)](https://webrtc.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/Aihoward/DroidLink?include_prereleases&label=latest%20beta&color=55ff33)](https://github.com/Aihoward/DroidLink/releases)
+[![Latest Release](https://img.shields.io/github/v/release/Aihoward/DroidLink?label=stable&color=55ff33)](https://github.com/Aihoward/DroidLink/releases/latest)
 
-[Download the latest APK](https://github.com/Aihoward/DroidLink/releases) · [All releases](https://github.com/Aihoward/DroidLink/releases) · [Report an issue](https://github.com/Aihoward/DroidLink/issues)
+[Download the latest APK](https://github.com/Aihoward/DroidLink/releases/latest) · [All releases](https://github.com/Aihoward/DroidLink/releases) · [Report an issue](https://github.com/Aihoward/DroidLink/issues)
 
 </div>
 
@@ -19,7 +19,7 @@
 
 DroidLink connects two Android devices for remote gameplay. The host shares game video and audio while the joining device receives the stream and sends controller input over WebRTC.
 
-The project is currently in beta. Builds are published for physical-device testing, and previous releases remain available as rollback checkpoints.
+DroidLink 4.0 Stable installs alongside 3.7 and Ghost. Everyone in a room must run the same app version.
 
 ## Features
 
@@ -31,12 +31,14 @@ The project is currently in beta. Builds are published for physical-device testi
 - WebRTC DataChannel controller transport
 - DroidLink Player 2 virtual controller integration
 - Game-audio streaming through Android playback capture
-- Adaptive bitrate, resolution, and frame-rate controls
-- In-session connection, video, audio, and controller diagnostics
+- Auto, Balanced, Low Latency and Sharper Video presets with adaptive streaming
+- Tap the connection indicator for ping, video resolution, frame rate and more diagnostics
 
 ## Download
 
-Install the newest APK from [GitHub Releases](https://github.com/Aihoward/DroidLink/releases). Releases marked **Pre-release** are beta/debug builds intended for testing.
+Download [DroidLink 4.0 Stable](https://github.com/Aihoward/DroidLink/releases/tag/v4.0) on both devices. Open the APK and save your profile in the new app. Keep 3.7 and Ghost installed if you want to keep their local profiles and settings. Those apps store data separately.
+
+For Obtainium, track the stable APK from `Aihoward/DroidLink` using the new package ID `com.droidlink.app.stable`. Verify that ID before approving a change. Future stable updates use this package and signing certificate.
 
 > Android may warn about installing apps from outside Google Play. Only download DroidLink APKs from this official repository.
 
@@ -60,7 +62,7 @@ Install the newest APK from [GitHub Releases](https://github.com/Aihoward/DroidL
 | Input | WebRTC DataChannel |
 | Game audio | Android playback capture |
 
-## Beta notes
+## Compatibility
 
 - Performance depends on both devices, the game, and network conditions.
 - Android playback-capture policy may prevent game audio from certain apps.
@@ -69,7 +71,7 @@ Install the newest APK from [GitHub Releases](https://github.com/Aihoward/DroidL
 
 ## Building
 
-Prerequisites include Android Studio with the required SDK/NDK, its bundled JDK, Firebase signaling configuration, and a configured TURN credential service.
+For the 4.0 release source, check out [the v4.0 tag](https://github.com/Aihoward/DroidLink/tree/v4.0). Prerequisites include Android Studio with the required SDK/NDK, its bundled JDK, Firebase signaling configuration, and a configured TURN credential service.
 
 ```bash
 ./gradlew :app:testDebugUnitTest
@@ -80,7 +82,7 @@ Local credentials, signing keys, TURN secrets, and `local.properties` must never
 
 ## Project status
 
-DroidLink is under active beta development. Physical-device results are the source of truth for streaming, audio, controller compatibility, and latency behavior; a successful build alone does not prove those features on every device.
+Device, game, audio capture and network behavior can vary. Physical-device results remain the source of truth for compatibility and latency.
 
 ## Security and privacy
 

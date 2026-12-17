@@ -17,3 +17,11 @@ app/google-services.json
 local.properties
 *.apk
 /.kotlin/
+
+# Signing material stays outside the repository.
+*.jks
+*.keystore
+*.p12
+*.pfx
+key.properties
+keystore.properties

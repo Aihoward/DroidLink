@@ -39,6 +39,8 @@ android {
             versionNameSuffix = "-ghost-dev"
         }
         release {
+            // Stable 4.0+ has its own permanent identity beside legacy 3.7 and Ghost.
+            applicationIdSuffix = ".stable"
             signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false
