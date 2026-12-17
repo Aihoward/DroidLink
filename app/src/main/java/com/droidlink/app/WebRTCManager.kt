@@ -369,6 +369,8 @@ class WebRtcManager(private val context: Context) {
             }
         })
         Log.d(TAG, "DataChannel received/created ($origin): label=${channel.label()} state=${channel.state()}")
+        // A local or fast peer can open the channel before the observer was attached; report it so state is not missed.
+        if (channel.state() == DataChannel.State.OPEN) onDataChannelStateChanged?.invoke(channel.label(), DataChannel.State.OPEN)
     }
 
     private fun startStatsCollector() {

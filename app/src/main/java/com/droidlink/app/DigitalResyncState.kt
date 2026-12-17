@@ -9,6 +9,7 @@ package com.droidlink.app
 class DigitalResyncState {
     private val held = linkedSetOf<Int>()
     private var opened = false
+    private var open = false
     var pending = false
         private set
 
@@ -17,10 +18,12 @@ class DigitalResyncState {
     fun sendFailed() { pending = true }
 
     /** Messages buffered on a closing channel can be lost, so any close after the first open needs a resync. */
-    fun channelClosed() { if (opened) pending = true }
+    fun channelClosed() { open = false; if (opened) pending = true }
 
-    /** Returns true when a full resync must be sent now. The first open of a session needs none. */
+    /** Returns true when a full resync must be sent now. The first open of a session needs none; a duplicate OPEN is ignored. */
     fun channelOpened(): Boolean {
+        if (open) return false
+        open = true
         val resync = opened || pending
         opened = true
         return resync
@@ -28,5 +31,5 @@ class DigitalResyncState {
 
     fun resynced() { pending = false }
     fun clearHeld() { held.clear() }
-    fun clear() { held.clear(); pending = false; opened = false }
+    fun clear() { held.clear(); pending = false; opened = false; open = false }
 }

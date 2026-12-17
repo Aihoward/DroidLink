@@ -203,6 +203,7 @@ class MainActivity : ComponentActivity() {
     private val joinerDpadKeys = mutableSetOf<LogicalControl>()
     private val joinerDpadState = DpadStateMachine()
     private val digitalResync = DigitalResyncState()
+    private val digitalResyncSender by lazy { DigitalResyncSender(digitalResync, { clientRtc.sendControlMessage(it) }, { ++digitalSequence }, { android.os.SystemClock.elapsedRealtime() }) }
     private val digitalResyncRetry = Runnable { if (digitalResync.pending && controlChannelOpen) resyncDigitalState("send failure retry") }
     private var dpadDuplicateDrops = 0L
     private var activeSessionId = "none"
@@ -1973,25 +1974,15 @@ class MainActivity : ComponentActivity() {
         mainHandler.removeCallbacks(digitalResyncRetry)
         if (!clientControlActive || activeSessionId == "none") return
         val slot = remoteSlotAssignment?.playerSlot ?: return
-        val device = "device-$lastControllerDeviceId"
-        val sentAt = android.os.SystemClock.elapsedRealtime()
-        val rtt = lastControlRoundTripMs ?: 0L
-        var ok = clientRtc.sendControlMessage("RESET|$activeSessionId|$device|$slot|${++digitalSequence}|$sentAt|resync $reason")
-        val held = digitalResync.heldKeys()
-        if (ok) held.forEach { key ->
-            ok = ok && clientRtc.sendControlMessage("KEY|$activeSessionId|$device|$slot|${++digitalSequence}|$sentAt|0|$rtt|$key|DOWN")
-        }
+        val header = DigitalResyncSender.Header(activeSessionId, "device-$lastControllerDeviceId", slot, lastControlRoundTripMs ?: 0L)
         val dpad = joinerDpadState.state
-        if (ok && dpad != DpadState()) ok = clientRtc.sendControlMessage("DPAD|$activeSessionId|$device|$slot|${++digitalSequence}|$sentAt|0|$rtt|${dpad.x}|${dpad.y}|RESYNC")
-        if (!ok) {
-            digitalResync.sendFailed()
+        if (!digitalResyncSender.resync(header, dpad, reason)) {
             Log.w(TAG, "CONTROL_DIGITAL_RESYNC_DEFERRED: reason=$reason channelOpen=$controlChannelOpen")
             if (controlChannelOpen) mainHandler.postDelayed(digitalResyncRetry, ControllerTransportPolicy.DIGITAL_RESYNC_RETRY_MS)
             return
         }
-        digitalResync.resynced()
         if (lastAxes.none { it.isNaN() }) sendAnalogUpdate(lastAxes.copyOf(), android.os.SystemClock.uptimeMillis(), heartbeat = true)
-        Log.w(TAG, "CONTROL_DIGITAL_RESYNC: reason=$reason held=${held.size} dpad=${dpad.label}")
+        Log.w(TAG, "CONTROL_DIGITAL_RESYNC: reason=$reason held=${digitalResync.heldKeys().size} dpad=${dpad.label}")
     }
 
     private fun sendNeutralReset(reason: String) {

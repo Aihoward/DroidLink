@@ -20,3 +20,5 @@ Low Latency client video now requests a supported same-resolution120Hz-class win
 Controller heartbeat: joiner resends latest analog state every 250ms when idle, exact neutral always sends, host keeps held D-pad through analog packets, receiver drops only known >300ms capture backlog. Added tools/Ghost-BuildInstall.cmd. 96 unit / 12 Odin tests pass. Ghost APK rebuilt; install pending Odin ADB connection.
 
 Digital resync: joiner resends RESET plus currently held buttons, D-pad and sticks after a failed button send or a control-channel reopen, so lost releases cannot stick. Short trigger taps are no longer erased by the 10ms analog limiter. 106 unit / 12 Odin tests pass; Ghost reinstalled.
+
+Added single-device controller loopback test over real DataChannels: lost-release resync and fast trigger taps verified on Odin. Fixed missed OPEN callback when a recreated channel opens before its observer is attached. 107 unit / 14 Odin tests pass.
