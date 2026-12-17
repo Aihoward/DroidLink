@@ -41,7 +41,8 @@ data class BetaDiagnostics(
     val videoJitterBufferObservedMaxMs: Double? = null,
     val videoJitterBufferTrend: String = "Unavailable",
     val renderLatencyMs: Double? = null,
-    val frameAgeAtRenderMs: Double? = null,
+    /** Sum of the timing components this device can see (sender: capture+encode; receiver: jitter+decode) plus RTT/2. Partial; not frame age or input-to-photon. */
+    val partialVideoPathEstimateMs: Double? = null,
     val encoderQueueDepth: Int? = null,
     val decoderQueueDepth: Int? = null,
     val renderQueueDepth: Int? = null,
@@ -260,6 +261,21 @@ object ControllerTransportPolicy {
     fun shouldDropAnalog(bufferedBytes: Long) = bufferedBytes >= MAX_ANALOG_BUFFERED_BYTES
     fun estimatedPacketAgeMs(captureMs: Long, roundTripMs: Long?) =
         captureMs.coerceAtLeast(0L) + ((roundTripMs ?: 0L).coerceAtLeast(0L) / 2L)
+
+    /**
+     * Timing from one ACK. The joiner's round trip runs from its send to the ACK's arrival, so it already
+     * contains the host's inject time; that time is removed before halving for the network leg.
+     * Assumes a symmetric network path; it is an estimate, not a measured one-way or input-to-photon time.
+     */
+    data class AckTiming(val networkRttMs: Long, val packetAgeMs: Long, val controlPathMs: Long)
+
+    fun ackTiming(captureMs: Long, roundTripMs: Long, injectMs: Long): AckTiming {
+        val roundTrip = roundTripMs.coerceAtLeast(0L)
+        val inject = injectMs.coerceIn(0L, roundTrip)
+        val network = roundTrip - inject
+        val age = captureMs.coerceAtLeast(0L) + network / 2L
+        return AckTiming(network, age, age + inject)
+    }
 
     fun shouldDropBackloggedAnalog(captureMs: Long, axes: FloatArray) =
         captureMs > MAX_CAPTURE_BACKLOG_MS && axes.any { it != 0f }

@@ -566,7 +566,7 @@ class WebRtcManager(private val context: Context) {
         val codec = codecId?.let(report.statsMap::get)?.members?.get("mimeType")?.toString() ?: "unknown"
         val renderLatencyMs = if (renderQueueDepth != null && renderQueueDepth > 0 && decodedFps != null && decodedFps > 0.0) renderQueueDepth * 1_000.0 / decodedFps else null
         // This is a component estimate, not cross-device motion-to-photon latency. It uses no
-        // subtraction between device clocks and is labelled accordingly in the UI.
+        // subtraction between device clocks. Each side only sees its own components; not shown in the UI.
         val estimatedPipelineDelayMs = listOfNotNull(captureLatencyMs, encodeTimeMs, rttMs?.div(2.0), jitterBufferMs, processingLatencyMs, renderLatencyMs).sum().takeIf { it > 0.0 }
         val decoderLimited = VideoStatsPolicy.decoderLimited(receivedFps, decodedFps, decodeTimeMs, droppedFramesDelta)
         val outboundTarget = when (adaptiveProfile) {
@@ -644,7 +644,7 @@ class WebRtcManager(private val context: Context) {
                 videoJitterBufferObservedMaxMs = observedJitterBufferMaxMs,
                 videoJitterBufferTrend = jitterBufferTrend,
                 renderLatencyMs = renderLatencyMs,
-                frameAgeAtRenderMs = estimatedPipelineDelayMs,
+                partialVideoPathEstimateMs = estimatedPipelineDelayMs,
                 encoderQueueDepth = encoderQueueDepth,
                 decoderQueueDepth = decoderQueueDepth,
                 renderQueueDepth = renderQueueDepth,

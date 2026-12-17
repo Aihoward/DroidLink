@@ -1782,9 +1782,10 @@ class MainActivity : ComponentActivity() {
                 val roundTrip = (android.os.SystemClock.elapsedRealtime() - sentAt).coerceAtLeast(0L)
                 val injectMs = parts.getOrNull(3)?.toLongOrNull() ?: 0L
                 val captureMs = parts.getOrNull(4)?.toLongOrNull() ?: 0L
-                val estimatedEndToEnd = captureMs + roundTrip / 2L + injectMs
-                val packetAge = captureMs + roundTrip / 2L
-                lastControlRoundTripMs = roundTrip
+                val timing = ControllerTransportPolicy.ackTiming(captureMs, roundTrip, injectMs)
+                val estimatedEndToEnd = timing.controlPathMs
+                val packetAge = timing.packetAgeMs
+                lastControlRoundTripMs = timing.networkRttMs
                 latestControllerLatencyMs = estimatedEndToEnd
                 controllerLatencyTotalMs += estimatedEndToEnd
                 controllerLatencySamples++
@@ -1792,7 +1793,7 @@ class MainActivity : ComponentActivity() {
                 recentControllerLatencies.addLast(estimatedEndToEnd)
                 while (recentControllerLatencies.size > 128) recentControllerLatencies.removeFirst()
                 recordControllerPacketAge(packetAge)
-                if (++controllerAckLogCounter % 20 == 1) Log.d(TAG, "CONTROL_LATENCY_SUMMARY: estimatedControlPathMs=$estimatedEndToEnd packetAgeMs=$packetAge captureMs=$captureMs networkMs=${roundTrip / 2L} injectMs=$injectMs")
+                if (++controllerAckLogCounter % 20 == 1) Log.d(TAG, "CONTROL_LATENCY_SUMMARY: estimatedControlPathMs=$estimatedEndToEnd packetAgeMs=$packetAge captureMs=$captureMs ackRoundTripMs=$roundTrip networkRttMs=${timing.networkRttMs} assumedOneWayMs=${timing.networkRttMs / 2L} injectMs=$injectMs method=capture+(rtt-inject)/2+inject notInputToPhoton=true")
             }
             "KEY" -> {
                 val remote = input ?: return
