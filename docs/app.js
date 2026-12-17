@@ -2,7 +2,8 @@
   'use strict';
   const OWNER = 'Aihoward';
   const REPO = 'DroidLink';
-  const SUPPORTED_TAG = 'v3.7';
+  const STABLE_VERSION = '4.0';
+  const SUPPORTED_TAG = `v${STABLE_VERSION}`;
   const RELEASES_URL = `https://github.com/${OWNER}/${REPO}/releases`;
   const LOCAL_RELEASES_URL = 'releases.json';
   const API_URL = `https://api.github.com/repos/${OWNER}/${REPO}/releases?per_page=30`;
@@ -37,7 +38,7 @@
   };
   const isSupported = (release) => release.tag_name === SUPPORTED_TAG && !release.prerelease;
   const statusBadge = (release, latest = false) => {
-    if (!isSupported(release)) return el('span', 'badge unsupported', 'UNSUPPORTED / DO NOT INSTALL');
+    if (!isSupported(release)) return el('span', 'badge unsupported', 'ARCHIVED');
     return el('span', 'badge', latest ? 'CURRENT STABLE' : 'SUPPORTED');
   };
 
@@ -48,7 +49,7 @@
     $('hero-date').textContent = formatDate(release.published_at);
     $('hero-size').textContent = apk ? formatSize(apk.size) : 'No APK';
     document.querySelectorAll('.latest-download').forEach((button) => {
-      button.textContent = apk ? 'Download DroidLink 3.7' : 'View DroidLink 3.7';
+      button.textContent = `${apk ? 'Download' : 'View'} DroidLink ${STABLE_VERSION}`;
       button.href = apk ? apk.browser_download_url : release.html_url;
       button.classList.remove('disabled');
       button.removeAttribute('aria-disabled');
@@ -74,7 +75,7 @@
     const info = el('div');
     info.append(statusBadge(release), el('h3', '', release.name || release.tag_name), el('p', '', `${formatDate(release.published_at)} · ${release.tag_name}${apk ? ` · ${apk.name} · ${formatSize(apk.size)}` : ' · No APK attached'}`));
     const actions = el('div', 'release-links');
-    if (isSupported(release) && apk) actions.append(link('Download v3.7 APK', apk.browser_download_url, 'primary'));
+    if (isSupported(release) && apk) actions.append(link(`Download ${SUPPORTED_TAG} APK`, apk.browser_download_url, 'primary'));
     actions.append(link(isSupported(release) ? 'View on GitHub' : 'View history', release.html_url));
     head.append(info, actions);
     card.append(head);
@@ -113,6 +114,12 @@
       if (!response.ok) throw new Error(`GitHub API ${response.status}`);
       return response.json();
     })
+    .then((releases) => {
+      if (!releases.some((release) => isSupported(release) && apkFor(release))) {
+        throw new Error('Current stable APK missing from the live feed');
+      }
+      return releases;
+    })
     .catch(() => fetch(LOCAL_RELEASES_URL, { cache: 'no-cache' })
       .then((response) => {
         if (!response.ok) throw new Error('Local release data unavailable');
@@ -124,7 +131,7 @@
       state.releases = releases.filter((release) => !release.draft)
         .sort((a, b) => new Date(b.published_at) - new Date(a.published_at));
       const latest = state.releases.find((release) => isSupported(release) && apkFor(release));
-      if (!latest) return failGracefully('DroidLink v3.7 could not be loaded right now. Use GitHub Releases and install only v3.7.');
+      if (!latest) return failGracefully(`Open GitHub Releases to download DroidLink ${SUPPORTED_TAG} Stable.`);
       setLatest(latest);
       renderReleases();
     })
