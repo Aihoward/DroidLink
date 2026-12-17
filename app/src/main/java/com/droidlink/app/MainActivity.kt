@@ -969,7 +969,7 @@ class MainActivity : ComponentActivity() {
                             FilterChip(selected = qualityPreset == preset, onClick = {
                                 qualityPreset = preset
                                 getSharedPreferences("droid_link_ui", MODE_PRIVATE).edit().putString("quality", preset).apply()
-                            }, label = { Text(preset, fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                            }, label = { Text(StreamingPresetPolicy.label(preset), fontSize = 11.sp) }, modifier = Modifier.weight(1f))
                         }
                     }
                 }

@@ -244,6 +244,9 @@ object StreamingPresetPolicy {
     val supported = listOf("Auto", "Low Latency", "Balanced")
 
     fun normalize(saved: String?): String = saved?.takeIf(supported::contains) ?: "Auto"
+
+    /** User-facing name. Stored keys stay stable so saved settings and peers are unaffected. */
+    fun label(key: String): String = when (key) { "Low Latency" -> "Competitive"; else -> key }
 }
 
 object ControllerTransportPolicy {

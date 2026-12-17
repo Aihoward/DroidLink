@@ -28,3 +28,5 @@ Corrected controller ACK timing (inject time no longer counted 1.5x; host now re
 Join fix: a failed first connection attempt no longer shows the in-game screen as 'reconnecting' and now times out cleanly instead of waiting forever. 111 unit / 14 Odin tests pass.
 
 Host cleanup: declining screen capture or a screen-share failure now deletes the room instead of leaving it joinable. Added opt-in live Firebase/TURN smoke test; passed on Odin for the Ghost package.
+
+4.0 beta RC: version 4.0-beta (code 45), Low Latency shown as Competitive, release notes drafted. 112 unit / 16 Odin tests and live smoke pass. Not published.
