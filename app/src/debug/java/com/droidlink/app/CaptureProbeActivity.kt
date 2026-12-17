@@ -10,6 +10,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.media.projection.MediaProjectionConfig
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -59,8 +61,12 @@ class CaptureProbeActivity : Activity() {
             return
         }
         val manager = getSystemService(MediaProjectionManager::class.java)
+        File(filesDir, "ghost-capture-stage.txt").writeText("awaiting-screen-consent")
+        val consent = if (Build.VERSION.SDK_INT >= 34) {
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else manager.createScreenCaptureIntent()
         @Suppress("DEPRECATION")
-        startActivityForResult(manager.createScreenCaptureIntent(), 47)
+        startActivityForResult(consent, 47)
     }
 
     @Deprecated("Debug probe uses platform result callback")
@@ -68,12 +74,14 @@ class CaptureProbeActivity : Activity() {
         super.onActivityResult(request, result, data)
         if (request != 47) return
         if (result != RESULT_OK || data == null) {
+            File(filesDir, "ghost-capture-stage.txt").writeText("consent-declined")
             pattern.status = "Screen sharing was not approved. No capture started."
             pattern.invalidate()
             Log.i("GhostProjectionTest", "CONSENT_DECLINED")
             return
         }
         permission = data
+        File(filesDir, "ghost-capture-stage.txt").writeText("consent-approved-starting-service")
         startForegroundService(Intent(this, ScreenCaptureService::class.java))
     }
 
@@ -105,6 +113,7 @@ class CaptureProbeActivity : Activity() {
             capture!!.initialize(helper, applicationContext, forward)
             startedAt = SystemClock.elapsedRealtime()
             capture!!.startCapture(width, height, 60)
+            File(filesDir, "ghost-capture-stage.txt").writeText("capturing-for-30-seconds")
             pattern.status = "CAPTURING: 30-second local test. No video saved or sent."
             pattern.running = true
             pattern.invalidate()
@@ -150,6 +159,7 @@ class CaptureProbeActivity : Activity() {
             val temporary = File(filesDir, "ghost-capture-report.tmp")
             temporary.writeText(report.toString(2))
             check(temporary.renameTo(File(filesDir, "ghost-capture-report.json")))
+            File(filesDir, "ghost-capture-stage.txt").writeText("finished-report-saved")
         }
         permission = null
         Log.i("GhostProjectionTest", "RESULT reason=$reason durationMs=$elapsed captured=${captured.get()} adapted=${adapted.get()} intervalUs=${intervals.snapshotJson()} sampledForwardUs=${forward?.forwardDurations?.snapshotJson()} scope=consented-MediaProjection-to-VideoSource excludes=encode+network+render+display")
