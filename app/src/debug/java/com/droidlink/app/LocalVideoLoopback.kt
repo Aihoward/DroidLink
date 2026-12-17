@@ -56,15 +56,17 @@ class LocalVideoLoopback(private val factory: PeerConnectionFactory, private val
     fun stopAndReport(elapsedMs: Long): JSONObject {
         try {
             sample(elapsedMs)
-            return JSONObject().apply {
+            return snapshotReport()
+        } finally { peers.forEach { it?.dispose() } }
+    }
+
+    fun snapshotReport(): JSONObject = JSONObject().apply {
                 put("mode", "same-device-local-ICE-no-STUN-no-TURN")
                 put("senderStartBitrateBps", startBitrateBps ?: JSONObject.NULL)
                 put("decodedSinkFrames", decoded.get()); put("samples", samples)
                 put("decodedSinkIntervalUs", JSONObject(sinkIntervals.snapshotJson()))
                 put("maxDecodedSinkIntervalUs", maxSinkIntervalUs)
                 put("excludes", "internet,remote-device,game,input-to-screen,renderer,display")
-            }
-        } finally { peers.forEach { it?.dispose() } }
     }
 
     private fun stats(peer: PeerConnection?, type: String): JSONObject {

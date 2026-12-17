@@ -193,6 +193,7 @@ class MainActivity : ComponentActivity() {
 
     private var lastAxisHeartbeatTime = 0L
     private var lastAxes = FloatArray(8) { Float.NaN }
+    private val neutralAnalogAxes = FloatArray(8)
     private var digitalSequence = 0L
     private var analogSequence = 0L
     private var lastControllerDeviceId = -1
@@ -1849,15 +1850,18 @@ class MainActivity : ComponentActivity() {
                 val senderRttMs = if (v3) parts[7].toLongOrNull() else null
                 val estimatedAgeMs = ControllerTransportPolicy.estimatedPacketAgeMs(captureMs, senderRttMs)
                 recordControllerPacketAge(estimatedAgeMs)
-                if (estimatedAgeMs > ControllerTransportPolicy.STALE_ANALOG_RTT_THRESHOLD_MS) {
-                    staleAnalogPacketsDropped++
-                    updateControllerDiagnostics { copy(controllerPacketAgeMs = estimatedAgeMs, droppedStaleAnalogPackets = staleAnalogPacketsDropped) }
-                    Log.w(TAG, "CONTROL_PACKET_AGE_MS: $estimatedAgeMs stale=true sequence=$sequence action=DROP_ANALOG")
-                    return
-                }
                 val start = if (v3) 8 else if (v2) 7 else 3
                 if (parts.size >= start + 8) {
                     val axes = FloatArray(8) { index -> parts[start + index].toFloatOrNull() ?: 0f }
+                    // Only sender-local capture backlog is known. RTT/2 cannot prove this packet is stale.
+                    // Always allow an authoritative, newest-sequence neutral state to release axes.
+                    if (ControllerTransportPolicy.shouldDropBackloggedAnalog(captureMs, axes)) {
+                        staleAnalogPacketsDropped++
+                        updateControllerDiagnostics { copy(controllerPacketAgeMs = estimatedAgeMs, droppedStaleAnalogPackets = staleAnalogPacketsDropped) }
+                        Log.w(TAG, "CONTROL_CAPTURE_BACKLOG: captureMs=$captureMs estimatedAgeMs=$estimatedAgeMs sequence=$sequence action=DROP_NONNEUTRAL_ANALOG")
+                        return
+                    }
+                    if (v3) ControllerAxisDpadPolicy.preserveReliableDpad(axes, remote.dpadState.state)
                     updateLogicalAxes(remote, axes)
                     val started = android.os.SystemClock.elapsedRealtime()
                     val context = ControllerEventContext(session, if (v2) parts[2] else "legacy", remote.playerSlot, sequence, sentAt)
@@ -1955,6 +1959,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sendNeutralReset(reason: String) {
         analogUpdates.reset()
+        analogHeartbeat.stop()
         if (activeSessionId == "none") return
         val slot = remoteSlotAssignment?.playerSlot ?: return
         val sentAt = android.os.SystemClock.elapsedRealtime()
@@ -2335,6 +2340,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sendKey(keyCode: Int, action: String, event: KeyEvent) {
         val slot = remoteSlotAssignment?.playerSlot ?: return
+        analogHeartbeat.ensureStarted(neutralAnalogAxes)
         val captureDelayMs = (android.os.SystemClock.uptimeMillis() - event.eventTime).coerceAtLeast(0L)
         val message = "KEY|$activeSessionId|device-$lastControllerDeviceId|$slot|${++digitalSequence}|${android.os.SystemClock.elapsedRealtime()}|$captureDelayMs|${lastControlRoundTripMs ?: 0L}|$keyCode|$action"
         recordControllerPacket()
@@ -2372,6 +2378,7 @@ class MainActivity : ComponentActivity() {
 
     private fun resetLocalDpadState(reason: String) {
         analogUpdates.reset()
+        analogHeartbeat.stop()
         lastAxes.fill(Float.NaN)
         dpadSources.clear()
         joinerDpadKeys.clear()
@@ -2395,6 +2402,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         val captureMs = (android.os.SystemClock.uptimeMillis() - eventTime).coerceAtLeast(0L)
+        analogHeartbeat.ensureStarted(neutralAnalogAxes)
         val sentAt = android.os.SystemClock.elapsedRealtime()
         val message = "DPAD|$activeSessionId|device-$deviceId|$slot|${++digitalSequence}|$sentAt|$captureMs|${lastControlRoundTripMs ?: 0L}|${next.x}|${next.y}|$source"
         recordControllerPacket()
@@ -2455,6 +2463,7 @@ class MainActivity : ComponentActivity() {
                 sendDpadIfChanged(rawDpad, event, DpadSource.HAT)
             }
             values[6] = 0f; values[7] = 0f
+            analogHeartbeat.update(values)
             analogUpdates.offer(values, event.eventTime)
             return true
         }
@@ -2467,22 +2476,32 @@ class MainActivity : ComponentActivity() {
             { android.os.SystemClock.uptimeMillis() },
             { runnable, delay -> mainHandler.postDelayed(runnable, delay); Unit },
             { runnable -> mainHandler.removeCallbacks(runnable) },
-            ::sendAnalogUpdate
+            { values, time -> sendAnalogUpdate(values, time) }
         )
     }
 
-    private fun sendAnalogUpdate(values: FloatArray, eventTimeMs: Long) {
-        if (!clientControlActive) return
-        val slot = remoteSlotAssignment?.playerSlot ?: return
+    private val analogHeartbeat by lazy {
+        AnalogStateHeartbeat(
+            ControllerTransportPolicy.ANALOG_HEARTBEAT_MS,
+            { android.os.SystemClock.uptimeMillis() },
+            { runnable, delay -> mainHandler.postDelayed(runnable, delay); Unit },
+            { runnable -> mainHandler.removeCallbacks(runnable) }
+        ) { values, time -> sendAnalogUpdate(values, time, heartbeat = true) }
+    }
+
+    private fun sendAnalogUpdate(values: FloatArray, eventTimeMs: Long, heartbeat: Boolean = false) {
+        if (!clientControlActive) { analogHeartbeat.stop(); return }
+        val slot = remoteSlotAssignment?.playerSlot ?: run { analogHeartbeat.stop(); return }
         val now = android.os.SystemClock.uptimeMillis()
-        val meaningful = values.indices.any { lastAxes[it].isNaN() || kotlin.math.abs(values[it] - lastAxes[it]) >= 0.01f }
-        if (!meaningful && now - lastAxisHeartbeatTime < ControllerTransportPolicy.ANALOG_HEARTBEAT_MS) return
+        val meaningful = AnalogChangePolicy.meaningful(lastAxes, values)
+        if (!heartbeat && !meaningful && now - lastAxisHeartbeatTime < ControllerTransportPolicy.ANALOG_HEARTBEAT_MS) return
         values.copyInto(lastAxes)
         lastAxisHeartbeatTime = now
         val captureDelayMs = (now - eventTimeMs).coerceAtLeast(0L)
         val message = "AXIS|$activeSessionId|device-$lastControllerDeviceId|$slot|${++analogSequence}|${android.os.SystemClock.elapsedRealtime()}|$captureDelayMs|${lastControlRoundTripMs ?: 0L}|${values.joinToString("|")}"
         recordControllerPacket()
         clientRtc.sendControlMessage(message, realtimeAnalog = true)
+        analogHeartbeat.transmitted()
     }
 
     private fun normalizeStickAxis(event: MotionEvent, axis: Int): Float {

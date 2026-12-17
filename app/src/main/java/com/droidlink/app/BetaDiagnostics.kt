@@ -249,7 +249,8 @@ object ControllerTransportPolicy {
     const val ANALOG_SEND_INTERVAL_MS = 10L
     const val ANALOG_HEARTBEAT_MS = 250L
     const val MAX_ANALOG_BUFFERED_BYTES = 1L * 1024L
-    const val STALE_ANALOG_RTT_THRESHOLD_MS = 300L
+    const val MAX_CAPTURE_BACKLOG_MS = 300L
+    const val STALE_ANALOG_RTT_THRESHOLD_MS = MAX_CAPTURE_BACKLOG_MS // Legacy name; RTT is not packet residence time.
     const val CHANNEL_RECOVERY_COOLDOWN_MS = 2_000L
     const val HEALTH_INTERVAL_MS = 2_000L
     const val STALE_ACTIVE_INPUT_MS = 2_500L
@@ -258,4 +259,7 @@ object ControllerTransportPolicy {
     fun shouldDropAnalog(bufferedBytes: Long) = bufferedBytes >= MAX_ANALOG_BUFFERED_BYTES
     fun estimatedPacketAgeMs(captureMs: Long, roundTripMs: Long?) =
         captureMs.coerceAtLeast(0L) + ((roundTripMs ?: 0L).coerceAtLeast(0L) / 2L)
+
+    fun shouldDropBackloggedAnalog(captureMs: Long, axes: FloatArray) =
+        captureMs > MAX_CAPTURE_BACKLOG_MS && axes.any { it != 0f }
 }

@@ -18,6 +18,26 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class GhostLocalDeviceTest {
+    @Test fun idleAnalogHeartbeatUsesRealMainHandlerAndStopsCleanly() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val handler = Handler(Looper.getMainLooper())
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        val done = CountDownLatch(2)
+        lateinit var heartbeat: AnalogStateHeartbeat
+        instrumentation.runOnMainSync {
+            heartbeat = AnalogStateHeartbeat(250, { SystemClock.uptimeMillis() },
+                { r, d -> handler.postDelayed(r, d); Unit }, { handler.removeCallbacks(it) }) { state, _ ->
+                assertEquals(.5f, state[0], 0f)
+                count.incrementAndGet(); done.countDown()
+            }
+            heartbeat.update(floatArrayOf(.5f))
+        }
+        try { assertTrue("Idle known state was not repeated", done.await(2, TimeUnit.SECONDS)) }
+        finally { instrumentation.runOnMainSync { heartbeat.stop() } }
+        val stoppedCount = count.get()
+        SystemClock.sleep(350)
+        assertEquals(stoppedCount, count.get())
+    }
     @Test fun trailingNeutralReachesRealAndroidHandlerWithoutFurtherEvents() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val handler = Handler(Looper.getMainLooper())

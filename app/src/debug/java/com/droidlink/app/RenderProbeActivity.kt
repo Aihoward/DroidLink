@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.os.PowerManager
+import android.os.Debug
 import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -55,7 +56,7 @@ class RenderProbeActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val mode = intent.getStringExtra("mode") ?: "default"
         val trial = intent.getIntExtra("trial", 0)
-        streamSeconds = intent.getIntExtra("durationSeconds", 30).coerceIn(30, 120)
+        streamSeconds = intent.getIntExtra("durationSeconds", 30).coerceIn(30, 600)
         thermalStart = getSystemService(PowerManager::class.java).currentThermalStatus
         require(mode in listOf("default", "60", "120", "policy", "stream", "burst")); require(trial in 0..99)
         previousModeId = window.attributes.preferredDisplayModeId
@@ -198,6 +199,9 @@ class RenderProbeActivity : Activity() {
         var error: String? = null
         val receivedSource = AtomicInteger()
         val generated = 120 * streamSeconds
+        val stress = intent.getBooleanExtra("stress", false)
+        val resourceSamples = org.json.JSONArray()
+        val cpuStart = android.os.Process.getElapsedCpuTime()
         try {
             check(surfaceReady.await(5, TimeUnit.SECONDS))
             SystemClock.sleep(1000)
@@ -225,8 +229,35 @@ class RenderProbeActivity : Activity() {
                 GLES20.glClearColor(.05f, .1f, .15f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
                 GLES20.glEnable(GLES20.GL_SCISSOR_TEST); GLES20.glScissor(index * 7 % 1180, 150, 100, 400)
                 GLES20.glClearColor(0f, 1f, 1f, 1f); GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                if (stress && (index / 3600) % 2 == 1) {
+                    repeat(24) { tile ->
+                        GLES20.glScissor((tile * 53 + index * (tile + 1)) % 1216, (tile * 29 + index) % 656, 64, 64)
+                        GLES20.glClearColor((index + tile) % 17 / 16f, tile % 7 / 6f, index % 11 / 10f, 1f)
+                        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                    }
+                }
                 producer.swapBuffers(System.nanoTime())
-                if (index > 0 && index % 600 == 0) loop.sample(SystemClock.uptimeMillis() - start)
+                if (index > 0 && index % 600 == 0) {
+                    val elapsed = SystemClock.uptimeMillis() - start
+                    loop.sample(elapsed)
+                    resourceSamples.put(JSONObject().apply {
+                        put("elapsedMs", elapsed)
+                        put("thermalStatus", getSystemService(PowerManager::class.java).currentThermalStatus)
+                        put("processCpuMs", android.os.Process.getElapsedCpuTime() - cpuStart)
+                        put("nativeHeapBytes", Debug.getNativeHeapAllocatedSize())
+                        put("javaUsedBytes", Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory())
+                        put("pssKb", Debug.getPss())
+                        put("scene", if (stress && (index / 3600) % 2 == 1) "moving-tiles" else "rectangle")
+                    })
+                    val checkpoint = JSONObject().apply {
+                        put("trial", trial); put("elapsedMs", elapsed)
+                        put("plannedSourceDurationSeconds", streamSeconds)
+                        put("localStreaming", loop.snapshotReport()); put("resources", resourceSamples)
+                    }
+                    val temporary = File(filesDir, "ghost-render-live.tmp")
+                    temporary.writeText(checkpoint.toString())
+                    check(temporary.renameTo(File(filesDir, "ghost-render-live.json")))
+                }
             }
             helper.stopListening()
             SystemClock.sleep(500)
@@ -248,6 +279,7 @@ class RenderProbeActivity : Activity() {
                 put("error", error ?: JSONObject.NULL)
                 put("generatedFrames", generated); put("sourceCallbacks", receivedSource.get())
                 put("plannedSourceDurationSeconds", streamSeconds)
+                put("stressAlternatingScenes", stress); put("resources", resourceSamples)
                 put("thermalStatusStart", thermalStart)
                 put("thermalStatusEnd", getSystemService(PowerManager::class.java).currentThermalStatus)
                 put("reportedRefreshRateHz", display?.refreshRate)
