@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
     private var receiverRegistered = false
     private var sessionStarting = false
     private var clientControlActive = false
-    private var lastAxisSendTime = 0L
+
     private var lastAxisHeartbeatTime = 0L
     private var lastAxes = FloatArray(8) { Float.NaN }
     private var digitalSequence = 0L
@@ -1946,6 +1946,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendNeutralReset(reason: String) {
+        analogUpdates.reset()
         if (activeSessionId == "none") return
         val slot = remoteSlotAssignment?.playerSlot ?: return
         val sentAt = android.os.SystemClock.elapsedRealtime()
@@ -2362,6 +2363,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun resetLocalDpadState(reason: String) {
+        analogUpdates.reset()
+        lastAxes.fill(Float.NaN)
         dpadSources.clear()
         joinerDpadKeys.clear()
         joinerDpadState.reset()
@@ -2444,21 +2447,34 @@ class MainActivity : ComponentActivity() {
                 sendDpadIfChanged(rawDpad, event, DpadSource.HAT)
             }
             values[6] = 0f; values[7] = 0f
-            val now = android.os.SystemClock.uptimeMillis(); if (now - lastAxisSendTime < ControllerTransportPolicy.ANALOG_SEND_INTERVAL_MS) return true; lastAxisSendTime = now
-            val meaningful = values.indices.any { lastAxes[it].isNaN() || kotlin.math.abs(values[it] - lastAxes[it]) >= 0.01f }
-            if (!meaningful && now - lastAxisHeartbeatTime < ControllerTransportPolicy.ANALOG_HEARTBEAT_MS) return true
-            values.copyInto(lastAxes); lastAxisHeartbeatTime = now
-            val captureDelayMs = (android.os.SystemClock.uptimeMillis() - event.eventTime).coerceAtLeast(0L)
-            if (analogSequence % 120L == 0L) {
-                Log.d(TAG, "RAW_AXIS_EVENT: device=${event.deviceId} x=${values[0]} y=${values[1]} z=${values[2]} rz=${values[3]} lt=${values[4]} rt=${values[5]} hat=${rawDpad.x},${rawDpad.y}")
-                Log.d(TAG, "JOINER_INPUT_RECEIVED: player=$slot deviceId=${event.deviceId} device=${event.device?.name ?: "unknown"} type=AXIS main=${values[0]},${values[1]} c=${values[2]},${values[3]} triggers=${values[4]},${values[5]}")
-                Log.d(TAG, "CONTROL_CAPTURE_MS: $captureDelayMs type=AXIS")
-            }
-            val message = "AXIS|$activeSessionId|device-$lastControllerDeviceId|$slot|${++analogSequence}|${android.os.SystemClock.elapsedRealtime()}|$captureDelayMs|${lastControlRoundTripMs ?: 0L}|${values.joinToString("|")}"
-            recordControllerPacket()
-            clientRtc.sendControlMessage(message, realtimeAnalog = true); return true
+            analogUpdates.offer(values, event.eventTime)
+            return true
         }
         return false
+    }
+
+    private val analogUpdates by lazy {
+        LatestAnalogUpdate(
+            ControllerTransportPolicy.ANALOG_SEND_INTERVAL_MS,
+            { android.os.SystemClock.uptimeMillis() },
+            { runnable, delay -> mainHandler.postDelayed(runnable, delay); Unit },
+            { runnable -> mainHandler.removeCallbacks(runnable) },
+            ::sendAnalogUpdate
+        )
+    }
+
+    private fun sendAnalogUpdate(values: FloatArray, eventTimeMs: Long) {
+        if (!clientControlActive) return
+        val slot = remoteSlotAssignment?.playerSlot ?: return
+        val now = android.os.SystemClock.uptimeMillis()
+        val meaningful = values.indices.any { lastAxes[it].isNaN() || kotlin.math.abs(values[it] - lastAxes[it]) >= 0.01f }
+        if (!meaningful && now - lastAxisHeartbeatTime < ControllerTransportPolicy.ANALOG_HEARTBEAT_MS) return
+        values.copyInto(lastAxes)
+        lastAxisHeartbeatTime = now
+        val captureDelayMs = (now - eventTimeMs).coerceAtLeast(0L)
+        val message = "AXIS|$activeSessionId|device-$lastControllerDeviceId|$slot|${++analogSequence}|${android.os.SystemClock.elapsedRealtime()}|$captureDelayMs|${lastControlRoundTripMs ?: 0L}|${values.joinToString("|")}"
+        recordControllerPacket()
+        clientRtc.sendControlMessage(message, realtimeAnalog = true)
     }
 
     private fun normalizeStickAxis(event: MotionEvent, axis: Int): Float {

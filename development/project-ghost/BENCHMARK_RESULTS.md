@@ -4,3 +4,5 @@ No v3.7/v4 gameplay benchmark samples exist. No median/p95/p99 latency improveme
 For every run record commit, APK SHA256, device models/OS, refresh rate, game/version/scene, controller profile, capture resolution/FPS, bitrate/audio, route, thermal start/end, power mode, network conditioner config/seed, duration and logging state. Store individual raw scoped samples and sample count, not only percentiles.
 
 Build validation completed: 78 Android local JVM unit tests passed on each source; standalone bounded-window/export correctness checks passed. These are correctness/build results, not gameplay benchmarks.
+
+Latest controller correction: 81 unit tests and four Odin tests pass. Actual scoped local samples in ODIN_LOCAL_RESULTS.md and ODIN_LOCAL_METRICS.txt; no remote comparison or input-to-screen result.

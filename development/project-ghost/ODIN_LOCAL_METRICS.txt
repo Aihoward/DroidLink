@@ -1,0 +1,6 @@
+12-16 18:05:02.398  4414  4440 I GhostLocalTest: SCHEDULER_NEUTRAL_DELAY_US {"samples":40,"p50Us":10064,"p95Us":10080,"p99Us":10942} scope=synthetic-main-handler excludes=physical-input+network+game+display
+12-16 18:05:02.403  4414  4440 I GhostLocalTest: NATIVE_AXIS_WRITE_US {"samples":100,"p50Us":1,"p95Us":2,"p99Us":11} scope=backend-call excludes=android-dispatch+game+display
+12-16 18:05:02.427  4414  4440 I GhostLocalTest: CAPABILITIES eligibleControllers=1 h264HardwareEncoders=2 h264HardwareDecoders=6 scope=enumeration-not-throughput
+12-16 18:05:44.480  4901  4917 I GhostLocalTest: SCHEDULER_NEUTRAL_DELAY_US {"samples":40,"p50Us":10065,"p95Us":10080,"p99Us":10543} scope=synthetic-main-handler excludes=physical-input+network+game+display
+12-16 18:05:44.486  4901  4917 I GhostLocalTest: NATIVE_AXIS_WRITE_US {"samples":100,"p50Us":2,"p95Us":2,"p99Us":2} scope=backend-call excludes=android-dispatch+game+display
+12-16 18:05:44.509  4901  4917 I GhostLocalTest: CAPABILITIES eligibleControllers=1 h264HardwareEncoders=2 h264HardwareDecoders=6 scope=enumeration-not-throughput

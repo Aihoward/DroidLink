@@ -35,3 +35,5 @@ https://docs.lizardbyte.dev/projects/sunshine/latest/md_docs_2configuration.html
 Use these to investigate input mapping and encoder/logging tradeoffs; no code copied. Parsec/Steam reference review, audio, lifecycle, power/thermal behavior and complete code coverage remain outstanding.
 
 Additional diagnostic references: https://support.parsec.app/hc/en-us/articles/32381603663636-Stream-Overlay-Stats-and-Logging and https://help.steampowered.com/en/faqs/view/3E3D-BE6B-787D-A5D2 . Both expose stage/network diagnostics as troubleshooting aids; use scoped values in DroidLink and retain unknown values rather than presenting a fabricated total.
+
+Confirmed controller bug: final AXIS event could be discarded within 10ms throttle without any scheduled flush. LatestAnalogUpdate now retains latest state with one trailing callback; original event time and existing transport preserved. Real Odin handler regression and JNI smoke tests recorded in ODIN_LOCAL_RESULTS.md. Event-independent heartbeat and reconnection state remain open.
