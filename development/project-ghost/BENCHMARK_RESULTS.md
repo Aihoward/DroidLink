@@ -10,3 +10,5 @@ Latest controller correction: 81 unit tests and four Odin tests pass. Actual sco
 Video checkpoint: 81 unit tests + 5 actual Odin tests passed. Hardware H264 synthetic CPU/texture-output paired timings and scoped raw results: ODIN_VIDEO_RESULTS.md / ODIN_VIDEO_METRICS.txt. Not a stable-vs-Ghost remote comparison.
 
 Capture/buffering: see CAPTURE_BUFFERING_RESULTS.md and ODIN_BUFFER_METRICS.txt. Final local jitter-buffer mean6.473ms; no remote/full-pipeline comparison. 81 unit and8 device tests pass.
+
+Actual user-consented MediaProjection completed:1280x720 for30008ms,3657raw/1800adaptedframes;122sampled source-forward median5us/p9931us. Detailed scope/raw JSON: ODIN_SCREEN_CAPTURE_RESULTS.md and ODIN_SCREEN_CAPTURE_REPORT.json. Capture intervals are cadence, not frame age.

@@ -1,0 +1,24 @@
+{
+  "recordedAtEpochMs": 1797467356050,
+  "reason": "automatic timeout",
+  "durationMs": 30008,
+  "width": 1280,
+  "height": 720,
+  "requestedFps": 60,
+  "capturedFrames": 3657,
+  "adaptedFrames": 1800,
+  "captureIntervalUs": {
+    "samples": 2048,
+    "p50Us": 8295,
+    "p95Us": 8610,
+    "p99Us": 8675
+  },
+  "sampledSourceForwardUs": {
+    "samples": 122,
+    "p50Us": 5,
+    "p95Us": 20,
+    "p99Us": 31
+  },
+  "scope": "consented-MediaProjection-to-VideoSource",
+  "excludes": "encode,network,render,display"
+}

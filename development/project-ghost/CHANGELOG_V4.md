@@ -8,3 +8,5 @@ Retain and flush final analog state after the rate-limit window; cancel pending 
 Added physical hardware H264 codec benchmark for CPU and texture decode output. Corrected diagnostics: decode queue setting is a catch-up threshold, not a hard cap. 81 unit tests and 5 Odin tests pass. No video defaults changed; no new video speedup claimed.
 
 Forward capture frames before optional telemetry; isolate diagnostic exceptions; add bounded sampled source-forward durations and fix first FPS window count. Added actual Odin surface/backpressure/local-RTP tests. 81 JVM and8 device tests pass; Ghost updated separately.
+
+Verified debug consented screen-capture probe on Odin: persistent numeric report, automatic30s stop, native source adapts ~122rawfps to~60fps. No screen pixels retained; encoder/network/display not included.
