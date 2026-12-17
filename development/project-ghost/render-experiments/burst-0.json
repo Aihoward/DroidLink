@@ -1,0 +1,14 @@
+{
+  "mode": "burst",
+  "trial": 0,
+  "recordedAtEpochMs": 1797469332107,
+  "error": null,
+  "submittedFrames": 162,
+  "requestedBurstFps": 240,
+  "renderThreadStallMs": 120,
+  "peakLiveBufferObjects": 3,
+  "liveBufferObjectsAfterDrain": 0,
+  "latestSentinelRgb": "255,255,255",
+  "scope": "visible SurfaceViewRenderer retained-reference pressure and synthetic sentinel recovery",
+  "excludes": "texture decode,internet,actual heap residency,physical input-to-photon"
+}

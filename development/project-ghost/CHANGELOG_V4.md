@@ -14,3 +14,5 @@ Verified debug consented screen-capture probe on Odin: persistent numeric report
 Verified real screen capture through Qualcomm H264 encoder, same-device RTP/jitter buffer and Qualcomm H264 decoder. Numeric report saved/exported;~60fps for30s, no reported receiver drops/loss. No new video tuning/default change.
 
 Added isolated jitter/pacing/sender-start experiments with savednumericresults and decodedcadencediagnostics. No receiverdefaultchange;81unit/10Odin tests pass.
+
+Low Latency client video now requests a supported same-resolution120Hz-class window mode and restores prior preference on exit/profile change. Auto/Balanced/globalsettings unchanged; existing settings describe behavior. Added visible rendering, SFpresentation comparisons,120s local visible-stream and render-stall probes. Final86unit/11Odin tests pass; standalone codec latency fixture keeps150/150assertion with single-inflight/no-catchup pacing. No codec/jitter defaults changed.

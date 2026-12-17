@@ -1,0 +1,34 @@
+{
+  "mode": "60",
+  "trial": 1,
+  "modeSupported": true,
+  "recordedAtEpochMs": 1797468715895,
+  "reportedRefreshRateHz": 60.000004,
+  "reportedModeRateHz": 60.000004,
+  "submittedFrames": 330,
+  "completedCallbacks": 330,
+  "durationMs": 6491,
+  "error": null,
+  "warmupFrames": 30,
+  "sourceResolution": "1280x720",
+  "renderSubmitToPostSwapCallbackUs": {
+    "samples": 300,
+    "p50Us": 113,
+    "p95Us": 160,
+    "p99Us": 179
+  },
+  "syntheticSurfaceToRendererUs": {
+    "samples": 300,
+    "p50Us": 93,
+    "p95Us": 144,
+    "p99Us": 175
+  },
+  "choreographerIntervalUs": {
+    "samples": 423,
+    "p50Us": 16666,
+    "p95Us": 16736,
+    "p99Us": 16744
+  },
+  "scope": "serialized synthetic texture to visible SurfaceViewRenderer, post-swap callback",
+  "excludes": "capture,codec,network,physical-display-scanout,input-to-photon"
+}

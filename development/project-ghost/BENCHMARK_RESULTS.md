@@ -16,3 +16,5 @@ Actual user-consented MediaProjection completed:1280x720 for30008ms,3657raw/1800
 Actual captured-texture hardware encode/local-RTP/decoder run verified:30.010s at1280x720,~60fps,1800encoded/1799decoded,0receiver drops/loss. Whole-run means encode6.592ms/decode2.021ms/jitter-buffer18.213ms. Raw report/interval CSV and scopes: ODIN_SCREEN_STREAM_RESULTS.md. Not physical gameplay or3.7-v4 improvement.
 
 Jitter experiments:8isolated Odin runs,all480decoded/0receiver drops-loss; no consistent gain from removing pacing/forcingzero. Raw data and scopes in JITTER_BUFFER_EXPERIMENTS.md. Full validation81unit+10device tests pass.
+
+Rendering/display:6paired visible mode tests,~26ms SFdesired-to-present median at60Hz vs11-12ms at120Hz (defaultalready120). Accepted scoped LowLatency120Hz windowpreference; no universal/end-to-end gain claim. Two-minute synthetic encode/RTP/decode/visible-render stream7200decoded/0receiverdrops-loss; thermal0/0. Stresspeak3livebuffers,drained0,latestsentinelverified. Final86unit/11Odin tests pass after codec-latency fixture correction. Raw reports and scopes:RENDERING_DISPLAY_RESULTS.md.

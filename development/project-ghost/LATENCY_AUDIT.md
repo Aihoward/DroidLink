@@ -41,3 +41,5 @@ Confirmed controller bug: final AXIS event could be discarded within 10ms thrott
 Video milestone: pinned-source audit confirms max_decode_queue_size=1 is a catch-up threshold, not a hard cap; diagnostics corrected. Hardware H264 codec tests performed on Odin, including texture decode; detailed scope/results in ODIN_VIDEO_RESULTS.md. Existing direct texture path supported by local comparison; no default tuning justified yet.
 
 Capture and local RTP tests completed on Odin: CAPTURE_BUFFERING_RESULTS.md. SurfaceTextureHelper recovered latest state after held texture; frame submission reordered before optional diagnostic work. Actual MediaProjection and full display path remain unmeasured.
+
+Rendering/display:direct SurfaceViewRenderer preserved. SFpresentation measurements support scoped120Hz preference in LowLatency viewing when available;defaultalready120inbenchmark. Reversible per-windowhint,notglobalsetting. Retainedframepressure bounded3in synthetic120msstall/240FPSburst;notheapresidencyproof. Detailed measurements,limits andcodecfixturefailurehistory in RENDERING_DISPLAY_RESULTS.md.
