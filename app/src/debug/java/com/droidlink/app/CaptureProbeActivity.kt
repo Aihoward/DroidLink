@@ -18,6 +18,8 @@ import android.util.Log
 import android.view.View
 import org.webrtc.*
 import java.util.concurrent.atomic.AtomicInteger
+import org.json.JSONObject
+import java.io.File
 
 /** Debug-only, consented 30-second local capture probe. Never saves/transmits screen pixels. */
 class CaptureProbeActivity : Activity() {
@@ -37,6 +39,8 @@ class CaptureProbeActivity : Activity() {
     private var previousFrameNs = 0L
     private var forward: ForwardFirstCapturerObserver? = null
     private var finished = false
+    private var captureWidth = 0
+    private var captureHeight = 0
     private lateinit var pattern: Pattern
     private val ready = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -50,6 +54,10 @@ class CaptureProbeActivity : Activity() {
         setContentView(pattern)
         registerReceiver(ready, IntentFilter(ScreenCaptureService.ACTION_READY), RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
+        if (state != null) {
+            pattern.status = "Test interrupted. Return and restart to request fresh capture consent."
+            return
+        }
         val manager = getSystemService(MediaProjectionManager::class.java)
         @Suppress("DEPRECATION")
         startActivityForResult(manager.createScreenCaptureIntent(), 47)
@@ -80,6 +88,7 @@ class CaptureProbeActivity : Activity() {
             val scale = minOf(1.0, 1280.0 / maxOf(metrics.widthPixels, metrics.heightPixels))
             val width = ((metrics.widthPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
             val height = ((metrics.heightPixels * scale).toInt() / 2 * 2).coerceAtLeast(2)
+            captureWidth = width; captureHeight = height
             source!!.adaptOutputFormat(width, height, 60)
             helper = SurfaceTextureHelper.create("GhostConsentedCapture", egl!!.eglBaseContext)
             forward = ForwardFirstCapturerObserver(source!!.capturerObserver, {
@@ -124,6 +133,25 @@ class CaptureProbeActivity : Activity() {
         try { egl?.release() } catch (_: Exception) { }
         track = null; source = null; factory = null; egl = null
         stopService(Intent(this, ScreenCaptureService::class.java))
+        if (startedAt != 0L) {
+            val report = JSONObject().apply {
+                put("recordedAtEpochMs", System.currentTimeMillis())
+                put("reason", reason)
+                put("durationMs", elapsed)
+                put("width", captureWidth); put("height", captureHeight)
+                put("requestedFps", 60)
+                put("capturedFrames", captured.get()); put("adaptedFrames", adapted.get())
+                put("captureIntervalUs", JSONObject(intervals.snapshotJson()))
+                put("sampledSourceForwardUs", JSONObject(forward!!.forwardDurations.snapshotJson()))
+                put("scope", "consented-MediaProjection-to-VideoSource")
+                put("excludes", "encode,network,render,display")
+            }
+            // App-private, numeric diagnostic report only. Never store screen pixels or consent token.
+            val temporary = File(filesDir, "ghost-capture-report.tmp")
+            temporary.writeText(report.toString(2))
+            check(temporary.renameTo(File(filesDir, "ghost-capture-report.json")))
+        }
+        permission = null
         Log.i("GhostProjectionTest", "RESULT reason=$reason durationMs=$elapsed captured=${captured.get()} adapted=${adapted.get()} intervalUs=${intervals.snapshotJson()} sampledForwardUs=${forward?.forwardDurations?.snapshotJson()} scope=consented-MediaProjection-to-VideoSource excludes=encode+network+render+display")
         pattern.status = "TEST FINISHED. Screen capture stopped. You can return to DroidLink."
         pattern.invalidate()

@@ -2,6 +2,7 @@
     <application>
         <activity android:name="com.droidlink.app.CaptureProbeActivity"
             android:exported="true" android:screenOrientation="landscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:label="Ghost screen capture test" />
     </application>
 </manifest>
