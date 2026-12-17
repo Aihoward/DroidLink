@@ -37,3 +37,5 @@ Use these to investigate input mapping and encoder/logging tradeoffs; no code co
 Additional diagnostic references: https://support.parsec.app/hc/en-us/articles/32381603663636-Stream-Overlay-Stats-and-Logging and https://help.steampowered.com/en/faqs/view/3E3D-BE6B-787D-A5D2 . Both expose stage/network diagnostics as troubleshooting aids; use scoped values in DroidLink and retain unknown values rather than presenting a fabricated total.
 
 Confirmed controller bug: final AXIS event could be discarded within 10ms throttle without any scheduled flush. LatestAnalogUpdate now retains latest state with one trailing callback; original event time and existing transport preserved. Real Odin handler regression and JNI smoke tests recorded in ODIN_LOCAL_RESULTS.md. Event-independent heartbeat and reconnection state remain open.
+
+Video milestone: pinned-source audit confirms max_decode_queue_size=1 is a catch-up threshold, not a hard cap; diagnostics corrected. Hardware H264 codec tests performed on Odin, including texture decode; detailed scope/results in ODIN_VIDEO_RESULTS.md. Existing direct texture path supported by local comparison; no default tuning justified yet.

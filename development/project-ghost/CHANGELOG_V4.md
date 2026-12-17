@@ -4,3 +4,5 @@ Unreleased, incomplete. Created isolated feat/v4.0-project-ghost branch from exa
 Debug test APK now installs separately as DroidLink Ghost Test (com.droidlink.app.ghost). Installed and launched on Odin 3 with user permission; original v3.7 verified present. All 78 unit tests pass. Remote gameplay tests pending.
 
 Retain and flush final analog state after the rate-limit window; cancel pending state on reset/change/cleanup. Added scheduler regression tests and Odin instrumented tests. Local results in ODIN_LOCAL_RESULTS.md.
+
+Added physical hardware H264 codec benchmark for CPU and texture decode output. Corrected diagnostics: decode queue setting is a catch-up threshold, not a hard cap. 81 unit tests and 5 Odin tests pass. No video defaults changed; no new video speedup claimed.

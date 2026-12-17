@@ -6,3 +6,5 @@ For every run record commit, APK SHA256, device models/OS, refresh rate, game/ve
 Build validation completed: 78 Android local JVM unit tests passed on each source; standalone bounded-window/export correctness checks passed. These are correctness/build results, not gameplay benchmarks.
 
 Latest controller correction: 81 unit tests and four Odin tests pass. Actual scoped local samples in ODIN_LOCAL_RESULTS.md and ODIN_LOCAL_METRICS.txt; no remote comparison or input-to-screen result.
+
+Video checkpoint: 81 unit tests + 5 actual Odin tests passed. Hardware H264 synthetic CPU/texture-output paired timings and scoped raw results: ODIN_VIDEO_RESULTS.md / ODIN_VIDEO_METRICS.txt. Not a stable-vs-Ghost remote comparison.

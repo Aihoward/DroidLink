@@ -135,7 +135,7 @@ class WebRtcManager(private val context: Context) {
                 .setFieldTrials(StreamingLatencyPolicy.RECEIVE_FIELD_TRIALS)
                 .createInitializationOptions()
             PeerConnectionFactory.initialize(initializationOptions)
-            Log.d(TAG, "VIDEO_RECEIVE_LOW_LATENCY_CONFIG: minPlayoutMs=0 maxPlayoutMs=${StreamingLatencyPolicy.RECEIVE_PLAYOUT_MAX_MS} minDecodePacingMs=${StreamingLatencyPolicy.RECEIVE_MIN_DECODE_PACING_MS} maxDecodeQueueFrames=${StreamingLatencyPolicy.RECEIVE_MAX_DECODE_QUEUE_FRAMES} jitterBuffer=enabled")
+            Log.d(TAG, "VIDEO_RECEIVE_LOW_LATENCY_CONFIG: minPlayoutMs=0 maxPlayoutMs=${StreamingLatencyPolicy.RECEIVE_PLAYOUT_MAX_MS} minDecodePacingMs=${StreamingLatencyPolicy.RECEIVE_MIN_DECODE_PACING_MS} decodeCatchupThresholdFrames=${StreamingLatencyPolicy.RECEIVE_MAX_DECODE_QUEUE_FRAMES} hardQueueCap=false jitterBuffer=enabled")
             logH264CodecCapabilities()
             Log.d(TAG, "GAMING_PLAYOUT_MODE: avSync=false videoStream=$VIDEO_STREAM_ID audioStream=$AUDIO_STREAM_ID reason=prevent_audio_playout_buffer_from_raising_video_minimum")
             audioStreaming.onStatus = { status ->
@@ -683,7 +683,7 @@ class WebRtcManager(private val context: Context) {
         Log.d(TAG, "VIDEO_JITTER_BUFFER_INTERVAL: actualMs=${format(jitterBufferMs)} targetMs=${format(jitterBufferTargetMs)} minimumMs=${format(jitterBufferMinimumMs)} observedMinMs=${format(observedJitterBufferMinMs)} observedMaxMs=${format(observedJitterBufferMaxMs)} trend=$jitterBufferTrend emitted=$jitterBufferEmittedCount configuredMaxMs=${StreamingLatencyPolicy.RECEIVE_PLAYOUT_MAX_MS}")
         Log.d(TAG, "AUDIO_JITTER_BUFFER_INTERVAL: actualMs=${format(audioJitterBufferMs)} targetMs=${format(audioJitterBufferTargetMs)} minimumMs=${format(audioJitterBufferMinimumMs)} emitted=$audioJitterBufferEmittedCount concealedSamples=$audioConcealedSamples concealmentEvents=$audioConcealmentEvents playoutDelayMs=unavailable underruns=unavailable")
         Log.d(TAG, "VIDEO_PIPELINE_LATENCY: captureMs=${format(captureLatencyMs)} encodeMs=${format(encodeTimeMs)} jitterBufferIntervalAvgMs=${format(jitterBufferMs)} decodeMs=${format(processingLatencyMs)} renderQueueEstimateMs=${format(renderLatencyMs)}")
-        Log.d(TAG, "VIDEO_QUEUE_DIAGNOSTICS: instantaneousDepths=unavailable encoderIntervalPressure=$encoderPressure droppedInboundDelta=$droppedFramesDelta droppedByEncoder=$framesDroppedByEncoder latestFrameReceiveQueueConfigured=${StreamingLatencyPolicy.RECEIVE_MAX_DECODE_QUEUE_FRAMES}")
+        Log.d(TAG, "VIDEO_QUEUE_DIAGNOSTICS: instantaneousDepths=unavailable encoderIntervalPressure=$encoderPressure droppedInboundDelta=$droppedFramesDelta droppedByEncoder=$framesDroppedByEncoder decodeCatchupThresholdFrames=${StreamingLatencyPolicy.RECEIVE_MAX_DECODE_QUEUE_FRAMES} hardQueueCap=false")
         Log.d(TAG, "VIDEO_QUALITY_STATE: bottleneck=$bottleneck adaptationLevel=$adaptationLevel reason=$videoAdaptationReason degradation=$degradationPreferenceName")
         Log.d(TAG, "VIDEO_PIPELINE_DELAY_ESTIMATE: estimatedMs=${format(estimatedPipelineDelayMs)} method=available-local-components+rtt/2+jitterBufferIntervalAvg+decode+renderQueueEstimate notCrossDeviceMotionToPhoton=true")
         Log.d(TAG, "VIDEO_DROPPED_FRAMES: $framesDropped")
@@ -734,7 +734,7 @@ class WebRtcManager(private val context: Context) {
                 capabilities?.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency) == true
             Log.d(TAG, "VIDEO_DECODER_CAPABILITY: name=${codec.name} hardware=${codec.isHardwareAccelerated} software=${codec.isSoftwareOnly} vendor=${codec.isVendor} h264=true androidLowLatencyFeature=$lowLatency")
         }
-        Log.d(TAG, "VIDEO_DECODER_LOW_LATENCY_POLICY: nativeWebRtcDecoder=true zeroPlayoutDelay=true maxDecodeQueueFrames=${StreamingLatencyPolicy.RECEIVE_MAX_DECODE_QUEUE_FRAMES} mediaFormatOverride=false reason=WebRTC decoder factory does not expose per-codec MediaFormat configuration")
+        Log.d(TAG, "VIDEO_DECODER_LOW_LATENCY_POLICY: nativeWebRtcDecoder=true zeroPlayoutDelay=true decodeCatchupThresholdFrames=${StreamingLatencyPolicy.RECEIVE_MAX_DECODE_QUEUE_FRAMES} hardQueueCap=false mediaFormatOverride=false reason=WebRTC decoder factory does not expose per-codec MediaFormat configuration")
     }
 
     fun createOffer(onReady: (String) -> Unit, onError: (String) -> Unit) = createDescription(true, onReady, onError)

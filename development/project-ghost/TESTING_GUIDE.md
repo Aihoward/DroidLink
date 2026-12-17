@@ -13,3 +13,5 @@ Regress create/join, direct/TURN, video/audio, P2/3/4, controller reconnect, net
 Export selected numeric summaries: .\tools\Export-GhostHandler.ps1 -LogPath <local-logcat.txt> -OutputPath <handler.csv>. This excludes arbitrary raw log text/credentials. Windows overlap and include mixed control-message types; do not aggregate their quantiles as if individual trials. Separate host/client captures and identify run metadata externally.
 
 Toolchain correction: gradle/gradle-daemon-jvm.properties pins daemon Java 25; wrapper provisioned Temurin 25.0.3 automatically. JAVA_HOME 21 is the launcher and standalone-check JDK. AGP selected Build Tools 36.0.0 automatically in addition to installed 37.0.0. Run Android builds sequentially to avoid shared SDK/cache contention.
+
+Single-Odin video benchmark: run GhostVideoCodecTest via instrumentation class filter (ODIN_VIDEO_RESULTS.md). 720p/60 requested synthetic I420 -> hardware H264 -> CPU/texture output. This does not require a peer or capture consent, and does not establish RTP/jitter/render/gameplay latency.
