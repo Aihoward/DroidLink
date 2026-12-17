@@ -12,3 +12,5 @@ Forward capture frames before optional telemetry; isolate diagnostic exceptions;
 Verified debug consented screen-capture probe on Odin: persistent numeric report, automatic30s stop, native source adapts ~122rawfps to~60fps. No screen pixels retained; encoder/network/display not included.
 
 Verified real screen capture through Qualcomm H264 encoder, same-device RTP/jitter buffer and Qualcomm H264 decoder. Numeric report saved/exported;~60fps for30s, no reported receiver drops/loss. No new video tuning/default change.
+
+Added isolated jitter/pacing/sender-start experiments with savednumericresults and decodedcadencediagnostics. No receiverdefaultchange;81unit/10Odin tests pass.

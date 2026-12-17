@@ -14,3 +14,5 @@ Capture/buffering: see CAPTURE_BUFFERING_RESULTS.md and ODIN_BUFFER_METRICS.txt.
 Actual user-consented MediaProjection completed:1280x720 for30008ms,3657raw/1800adaptedframes;122sampled source-forward median5us/p9931us. Detailed scope/raw JSON: ODIN_SCREEN_CAPTURE_RESULTS.md and ODIN_SCREEN_CAPTURE_REPORT.json. Capture intervals are cadence, not frame age.
 
 Actual captured-texture hardware encode/local-RTP/decoder run verified:30.010s at1280x720,~60fps,1800encoded/1799decoded,0receiver drops/loss. Whole-run means encode6.592ms/decode2.021ms/jitter-buffer18.213ms. Raw report/interval CSV and scopes: ODIN_SCREEN_STREAM_RESULTS.md. Not physical gameplay or3.7-v4 improvement.
+
+Jitter experiments:8isolated Odin runs,all480decoded/0receiver drops-loss; no consistent gain from removing pacing/forcingzero. Raw data and scopes in JITTER_BUFFER_EXPERIMENTS.md. Full validation81unit+10device tests pass.

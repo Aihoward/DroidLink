@@ -8,12 +8,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Debug-only same-device RTP experiment. Call start/sample/stop from one background executor. */
-class LocalVideoLoopback(private val factory: PeerConnectionFactory) {
+class LocalVideoLoopback(private val factory: PeerConnectionFactory, private val startBitrateBps: Int? = null) {
     private val peers = arrayOfNulls<PeerConnection>(2)
     private val queued = arrayOf(mutableListOf<IceCandidate>(), mutableListOf())
     private var ready = false
     private val connected = CountDownLatch(1)
     val decoded = AtomicInteger()
+    private val sinkIntervals = LatencyWindow(2048)
+    private var previousSinkNs = 0L
+    private var maxSinkIntervalUs = 0L
     private val samples = JSONArray()
 
     fun start(track: VideoTrack) {
@@ -25,6 +28,9 @@ class LocalVideoLoopback(private val factory: PeerConnectionFactory) {
         val parameters = sender.parameters
         parameters.encodings.forEach { it.maxFramerate = 60; it.maxBitrateBps = 3_500_000 }
         check(sender.setParameters(parameters)) { "Local sender settings rejected" }
+        startBitrateBps?.let {
+            check(peers[0]!!.setBitrate(150_000, it, 3_500_000)) { "Local start bitrate rejected" }
+        }
         val codecs = factory.getRtpSenderCapabilities(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO).codecs
         peers[0]!!.transceivers.first().setCodecPreferences(codecs.sortedBy { if (it.name.equals("H264", true)) 0 else 1 })
         val offer = description(peers[0]!!, true)
@@ -51,7 +57,10 @@ class LocalVideoLoopback(private val factory: PeerConnectionFactory) {
             sample(elapsedMs)
             return JSONObject().apply {
                 put("mode", "same-device-local-ICE-no-STUN-no-TURN")
+                put("senderStartBitrateBps", startBitrateBps ?: JSONObject.NULL)
                 put("decodedSinkFrames", decoded.get()); put("samples", samples)
+                put("decodedSinkIntervalUs", JSONObject(sinkIntervals.snapshotJson()))
+                put("maxDecodedSinkIntervalUs", maxSinkIntervalUs)
                 put("excludes", "internet,remote-device,game,input-to-screen,renderer,display")
             }
         } finally { peers.forEach { it?.dispose() } }
@@ -70,7 +79,7 @@ class LocalVideoLoopback(private val factory: PeerConnectionFactory) {
                     result = JSONObject().put("status", "available")
                     // Whitelist: never export SDP, ICE addresses, room data or unrestricted stats.
                     for (key in listOf("framesEncoded", "framesDecoded", "framesSent", "framesReceived", "framesDropped",
-                        "frameWidth", "frameHeight", "framesPerSecond", "bytesSent", "bytesReceived", "packetsLost",
+                        "frameWidth", "frameHeight", "framesPerSecond", "bytesSent", "bytesReceived", "packetsSent", "packetsReceived", "packetsLost", "totalPacketSendDelay",
                         "totalEncodeTime", "totalDecodeTime", "totalProcessingDelay", "jitterBufferDelay",
                         "jitterBufferTargetDelay", "jitterBufferMinimumDelay", "jitterBufferEmittedCount", "jitter",
                         "keyFramesEncoded", "keyFramesDecoded", "nackCount", "pliCount")) {
@@ -99,7 +108,18 @@ class LocalVideoLoopback(private val factory: PeerConnectionFactory) {
             if (side == 1 && (state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED)) connected.countDown()
         }
         override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
-            (receiver.track() as? VideoTrack)?.addSink { decoded.incrementAndGet() }
+            (receiver.track() as? VideoTrack)?.addSink {
+                val now = System.nanoTime()
+                synchronized(sinkIntervals) {
+                    if (previousSinkNs != 0L) {
+                        val duration = (now - previousSinkNs) / 1000
+                        sinkIntervals.recordMicros(duration)
+                        maxSinkIntervalUs = maxOf(maxSinkIntervalUs, duration)
+                    }
+                    previousSinkNs = now
+                }
+                decoded.incrementAndGet()
+            }
         }
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
         override fun onIceConnectionReceivingChange(value: Boolean) = Unit
