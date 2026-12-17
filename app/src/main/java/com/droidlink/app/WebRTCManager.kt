@@ -570,6 +570,7 @@ class WebRtcManager(private val context: Context) {
         val estimatedPipelineDelayMs = listOfNotNull(captureLatencyMs, encodeTimeMs, rttMs?.div(2.0), jitterBufferMs, processingLatencyMs, renderLatencyMs).sum().takeIf { it > 0.0 }
         val decoderLimited = VideoStatsPolicy.decoderLimited(receivedFps, decodedFps, decodeTimeMs, droppedFramesDelta)
         val outboundTarget = when (adaptiveProfile) {
+            "Sharper Video" -> VideoQualityPolicy.sharperTarget(baseCaptureFps, adaptationLevel)
             "Auto" -> VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
             "Low Latency" -> VideoQualityPolicy.lowLatencyTarget(baseCaptureFps, adaptationLevel)
             else -> VideoAdaptationTarget(configuredVideoMaxBitrateBps, baseCaptureFps, 1.0, 6_000_000.0)
@@ -612,6 +613,7 @@ class WebRtcManager(private val context: Context) {
         updateDiagnostics {
             copy(
                 route = route,
+                statsUpdatedAtMs = now,
                 candidatePair = pairText,
                 rttMs = rttMs,
                 resolution = displayedResolution ?: resolution,
@@ -962,8 +964,8 @@ class WebRtcManager(private val context: Context) {
 
     private fun configureVideoSender(sender: RtpSender, profile: String, fps: Int) {
         val lowLatency = profile == "Low Latency"
-        val startBitrate = if (lowLatency) 2_500_000 else 6_000_000
-        val maxBitrate = if (lowLatency) 3_500_000 else 12_000_000
+        val startBitrate = when (profile) { "Low Latency" -> 2_500_000; "Sharper Video" -> 10_000_000; else -> 6_000_000 }
+        val maxBitrate = when (profile) { "Low Latency" -> 3_500_000; "Sharper Video" -> 18_000_000; else -> 12_000_000 }
         val degradationPreference = if (lowLatency) {
             RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
         } else {
@@ -1004,8 +1006,9 @@ class WebRtcManager(private val context: Context) {
         recentLossPercent: Double?,
         availableSendBps: Double?
     ) {
-        if (adaptiveProfile == "Auto") {
-            val target = VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
+        if (adaptiveProfile == "Auto" || adaptiveProfile == "Sharper Video") {
+            val sharper = adaptiveProfile == "Sharper Video"
+            val target = if (sharper) VideoQualityPolicy.sharperTarget(baseCaptureFps, adaptationLevel) else VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
             val pressure = VideoQualityPolicy.senderPressure(
                 target = target,
                 encodedFps = encodedFps,
@@ -1020,8 +1023,9 @@ class WebRtcManager(private val context: Context) {
             constrainedVideoSamples = if (pressure == VideoPressure.ENCODER || pressure == VideoPressure.BANDWIDTH || pressure == VideoPressure.SEVERE) constrainedVideoSamples + 1 else 0
             severeVideoSamples = if (pressure == VideoPressure.SEVERE) severeVideoSamples + 1 else 0
             healthyVideoSamples = if (pressure == VideoPressure.HEALTHY) healthyVideoSamples + 1 else 0
-            val action = VideoQualityPolicy.autoAction(adaptationLevel, constrainedVideoSamples, severeVideoSamples, healthyVideoSamples, now - lastAdaptationMs)
-            Log.d(TAG, "VIDEO_ADAPTATION_EVIDENCE: profile=Auto level=$adaptationLevel pressure=$pressure constrainedSamples=$constrainedVideoSamples severeSamples=$severeVideoSamples healthySamples=$healthyVideoSamples action=$action qualityLimit=${qualityLimitationReason ?: "unavailable"}")
+            val action = if (sharper) VideoQualityPolicy.sharperAction(adaptationLevel, constrainedVideoSamples, healthyVideoSamples, now - lastAdaptationMs)
+                else VideoQualityPolicy.autoAction(adaptationLevel, constrainedVideoSamples, severeVideoSamples, healthyVideoSamples, now - lastAdaptationMs)
+            Log.d(TAG, "VIDEO_ADAPTATION_EVIDENCE: profile=$adaptiveProfile level=$adaptationLevel pressure=$pressure constrainedSamples=$constrainedVideoSamples severeSamples=$severeVideoSamples healthySamples=$healthyVideoSamples action=$action qualityLimit=${qualityLimitationReason ?: "unavailable"}")
             when (action) {
                 VideoAdaptationAction.DEGRADE -> applyVideoAdaptation(adaptationLevel + 1, now, "sustained ${pressure.name.lowercase()} pressure")
                 VideoAdaptationAction.RECOVER -> applyVideoAdaptation(adaptationLevel - 1, now, "45 seconds of healthy measurements")
@@ -1055,13 +1059,13 @@ class WebRtcManager(private val context: Context) {
 
     private fun applyVideoAdaptation(level: Int, now: Long, reason: String) {
         val sender = videoSender ?: return
-        val maxLevel = if (adaptiveProfile == "Auto") VideoQualityPolicy.MAX_AUTO_LEVEL else 3
+        val maxLevel = if (adaptiveProfile in setOf("Auto", "Sharper Video")) VideoQualityPolicy.MAX_AUTO_LEVEL else 3
         adaptationLevel = level.coerceIn(0, maxLevel); lastAdaptationMs = now
         resetVideoAdaptationEvidence()
-        val target = if (adaptiveProfile == "Auto") {
-            VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
-        } else {
-            VideoQualityPolicy.lowLatencyTarget(baseCaptureFps, adaptationLevel)
+        val target = when (adaptiveProfile) {
+            "Sharper Video" -> VideoQualityPolicy.sharperTarget(baseCaptureFps, adaptationLevel)
+            "Auto" -> VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
+            else -> VideoQualityPolicy.lowLatencyTarget(baseCaptureFps, adaptationLevel)
         }
         val degradationPreference = if (adaptiveProfile == "Low Latency") {
             RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE

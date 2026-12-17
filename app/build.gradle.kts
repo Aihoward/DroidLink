@@ -13,8 +13,8 @@ android {
         applicationId = "com.droidlink.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 45
-        versionName = "4.0-beta"
+        versionCode = 46
+        versionName = "4.0-ghost2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK:=src/main/jni/Application.mk" } }
@@ -43,6 +43,15 @@ android {
             optimization {
                 enable = false
             }
+        }
+        create("ghost") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".ghost"
+            // Keep the existing Ghost signing identity so installation is an
+            // in-place update, preserving its saved profile beside stable 3.7.
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            matchingFallbacks += "release"
         }
     }
     compileOptions {

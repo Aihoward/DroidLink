@@ -105,6 +105,10 @@ class FirebaseRoomManager {
                         "protocolVersion" to metadata.protocolVersion
                     )
                 }
+                // Publish the profile in the same transaction as slot ownership so the
+                // host never has to wait for a second, best-effort metadata write.
+                data.child(slot.toString()).child("displayName").value =
+                    ProfilePolicy.normalizeDisplayName(metadata.displayName, "Player $slot")
                 assignedSlot = slot
                 return Transaction.success(data)
             }
@@ -124,7 +128,6 @@ class FirebaseRoomManager {
                                 val ownership = if (retainedExistingAssignment) "retained" else "new-lowest-available"
                                 Log.d(TAG, "REMOTE_SLOT_ASSIGNED: slot=P$slot ownership=$ownership")
                                 val assignment = RemoteSlotAssignment(slot, joinerId)
-                                updateClaimDisplayName(code, assignment, metadata.displayName)
                                 onSuccess(assignment)
                             }
                             .addOnFailureListener { failure ->
@@ -133,30 +136,6 @@ class FirebaseRoomManager {
                                 onError("Could not protect the player slot from a stale disconnect")
                             }
                     }
-                }
-            }
-        })
-    }
-
-    private fun updateClaimDisplayName(code: String, assignment: RemoteSlotAssignment, displayName: String) {
-        val claim = rooms.child(code).child("claims").child(assignment.playerSlot.toString())
-        claim.runTransaction(object : Transaction.Handler {
-            override fun doTransaction(data: MutableData): Transaction.Result {
-                if (data.child("joinerId").getValue(String::class.java) != assignment.joinerId) {
-                    return Transaction.abort()
-                }
-                data.child("displayName").value = ProfilePolicy.normalizeDisplayName(
-                    displayName,
-                    "Player ${assignment.playerSlot}"
-                )
-                return Transaction.success(data)
-            }
-
-            override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-                if (error != null) {
-                    Log.w(TAG, "PROFILE_METADATA_SYNC_FAILED: slot=P${assignment.playerSlot}", error.toException())
-                } else if (!committed) {
-                    Log.d(TAG, "PROFILE_METADATA_SYNC_SKIPPED: slot=P${assignment.playerSlot} ownership changed")
                 }
             }
         })

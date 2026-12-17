@@ -1,6 +1,7 @@
 package com.droidlink.app
 
 data class BetaDiagnostics(
+    val statsUpdatedAtMs: Long = 0L,
     val connectionState: String = "IDLE",
     val iceState: String = "NEW",
     val route: String = "Unknown",
@@ -153,6 +154,20 @@ data class VideoAdaptationTarget(
 object VideoQualityPolicy {
     const val MAX_AUTO_LEVEL = 4
 
+    fun sharperTarget(baseFps: Int, level: Int): VideoAdaptationTarget = when (level.coerceIn(0, 4)) {
+        0 -> VideoAdaptationTarget(18_000_000, baseFps, 1.0, 10_000_000.0)
+        1 -> VideoAdaptationTarget(14_000_000, minOf(baseFps, 45), 1.0, 8_000_000.0)
+        2 -> VideoAdaptationTarget(10_000_000, minOf(baseFps, 30), 1.0, 6_000_000.0)
+        3 -> VideoAdaptationTarget(6_000_000, minOf(baseFps, 30), 1.5, 3_500_000.0)
+        else -> VideoAdaptationTarget(3_500_000, minOf(baseFps, 30), 2.25, 1_500_000.0)
+    }
+
+    fun sharperAction(level: Int, constrained: Int, healthy: Int, elapsedMs: Long): VideoAdaptationAction = when {
+        level < 4 && constrained >= 3 && elapsedMs >= 15_000L -> VideoAdaptationAction.DEGRADE
+        level > 0 && healthy >= 9 && elapsedMs >= 45_000L -> VideoAdaptationAction.RECOVER
+        else -> VideoAdaptationAction.HOLD
+    }
+
     fun autoTarget(baseFps: Int, level: Int): VideoAdaptationTarget = when (level.coerceIn(0, MAX_AUTO_LEVEL)) {
         0 -> VideoAdaptationTarget(12_000_000, baseFps, 1.0, 6_000_000.0)
         1 -> VideoAdaptationTarget(10_000_000, minOf(baseFps, 45), 1.0, 5_000_000.0)
@@ -241,12 +256,21 @@ object StreamingLatencyPolicy {
 }
 
 object StreamingPresetPolicy {
-    val supported = listOf("Auto", "Low Latency", "Balanced")
+    val supported = listOf("Auto", "Low Latency", "Balanced", "Sharper Video")
 
     fun normalize(saved: String?): String = saved?.takeIf(supported::contains) ?: "Auto"
 
     /** User-facing name. Stored keys stay stable so saved settings and peers are unaffected. */
-    fun label(key: String): String = when (key) { "Low Latency" -> "Competitive"; else -> key }
+    fun label(key: String): String = key
+
+    fun captureSize(width: Int, height: Int, profile: String): Pair<Int, Int> {
+        val w = width.coerceAtLeast(2)
+        val h = height.coerceAtLeast(2)
+        val longEdge = if (profile == "Sharper Video") 1920.0 else 1280.0
+        val scale = minOf(1.0, longEdge / maxOf(w, h))
+        return ((w * scale).toInt() / 2 * 2).coerceAtLeast(2) to
+            ((h * scale).toInt() / 2 * 2).coerceAtLeast(2)
+    }
 }
 
 object ControllerTransportPolicy {

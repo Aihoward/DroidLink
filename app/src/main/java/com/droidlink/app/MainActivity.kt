@@ -611,6 +611,7 @@ class MainActivity : ComponentActivity() {
                 draftName = localDisplayName
                 profileStatus = "Name saved"
             }
+            Text("Your name appears in the host lobby and stays saved when you update this app. Uninstalling or clearing app data removes it.", color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
             NeonButton("CHOOSE PICTURE", filled = false) { profileImageLauncher.launch(arrayOf("image/*")) }
             if (profileAvatar != null) NeonTextButton("REMOVE PICTURE", compact = true) {
                 if (profileStore.removeAvatar()) {
@@ -647,7 +648,7 @@ class MainActivity : ComponentActivity() {
         Text("Android-to-Android low-latency game streaming and remote multiplayer.", color = mutedText, textAlign = TextAlign.Center)
         Text("Menu Music: Prod. By S.P.L. BEATS", color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
         NeonButton("GITHUB", filled = false) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Aihoward/DroidLink"))) }
-        SettingInfo("Build type", "Beta / Debug")
+        SettingInfo("Build type", if (BuildConfig.DEBUG) "Development" else "Public release")
         SettingInfo("Open source", "WebRTC • AndroidX • Firebase")
         Text("Open-source notices for included libraries are available through their respective project repositories and licenses.", color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
     }
@@ -765,7 +766,7 @@ class MainActivity : ComponentActivity() {
                 ReadinessLine("LOCAL CONTROLLER", if (localPhysicalControllerAvailable) "READY" else "NOT DETECTED", localPhysicalControllerAvailable)
                 ReadinessLine("CONTROLLER LINK", if (transportReady) "READY" else "CHECKING", transportReady)
                 if (host && hostConnectedSlots.isNotEmpty()) ReadinessLine("REMOTE GAMEPAD", if (virtualReady) "READY" else "UNAVAILABLE", virtualReady)
-                ReadinessLine("CONNECTION", connectionQuality(), betaDiagnostics.connectionState.contains("CONNECTED", true))
+                ReadinessLine("CONNECTION", connectionQuality(), betaDiagnostics.connectionState == "CONNECTED")
                 ReadinessLine("PING", betaDiagnostics.rttMs?.let { "${it.toInt()} ms" } ?: "CHECKING", betaDiagnostics.rttMs != null)
                 val recentLoss = betaDiagnostics.recentPacketLossPercent
                 ReadinessLine("PACKET LOSS", recentLoss?.let { "%.2f%%".format(it) } ?: "CHECKING", recentLoss == null || recentLoss < 3.0)
@@ -794,6 +795,7 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize().pointerInput(sessionActive) {
                 detectTapGestures { revealSessionMenuButton() }
             })
+            Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { ConnectionQualityBadge() }
             AnimatedVisibility(
                 visible = menuButtonVisible,
                 enter = fadeIn(tween(180)),
@@ -870,14 +872,24 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable private fun ConnectionQualityBadge() {
-        val quality = connectionQuality()
-        val color = when (quality) { "POOR" -> Color(0xFFFF6B6B); "FAIR" -> Color(0xFFFFC857); "OFFLINE" -> mutedText; else -> neonGreen }
-        Row(Modifier.background(Color(0xCC111411), RoundedCornerShape(20.dp)).border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("● $quality", color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            betaDiagnostics.rttMs?.let { Text("  ${it.toInt()} ms", color = mutedText, fontSize = 11.sp) }
+        var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+        LaunchedEffect(Unit) { while (true) { delay(1_000L); now = android.os.SystemClock.elapsedRealtime() } }
+        val quality = ConnectionIndicatorPolicy.quality(betaDiagnostics, now)
+        val color = when (quality) {
+            "POOR" -> Color(0xFFFF6B6B)
+            "FAIR" -> Color(0xFFFFC857)
+            "OFFLINE", "CONNECTING", "MEASURING" -> mutedText
+            else -> neonGreen
+        }
+        Column(Modifier.widthIn(max = 260.dp).background(Color(0xCC111411), RoundedCornerShape(12.dp))
+            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .clickable { sessionStatsOpen = true }
+            .padding(horizontal = 10.dp, vertical = 7.dp)) {
+            val ping = if (quality in setOf("OFFLINE", "CONNECTING", "MEASURING")) "" else betaDiagnostics.rttMs?.let { " · ${it.toInt()} ms" }.orEmpty()
+            Text("● ${if (mode == "host") "P2 · " else ""}$quality$ping", color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text(ConnectionIndicatorPolicy.video(betaDiagnostics, mode != "host", now), color = Color.White, fontSize = 10.sp)
         }
     }
-
     @Composable private fun ReadinessBadge() {
         val disconnected = mode == "disconnecting"
         val color = if (disconnected) Color(0xFFFFC857) else neonGreen
@@ -962,8 +974,8 @@ class MainActivity : ComponentActivity() {
                 NeonTextButton("RESET TO DEFAULT", compact = true) { setAccentColor("Green") }
             }
             SettingSection("STREAMING") {
-                Text("Quality preset", color = mutedText)
-                listOf(listOf("Auto", "Low Latency"), listOf("Balanced")).forEach { row ->
+                Text("Host video preset", color = mutedText)
+                listOf(listOf("Auto", "Low Latency"), listOf("Balanced", "Sharper Video")).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { preset ->
                             FilterChip(selected = qualityPreset == preset, onClick = {
@@ -973,8 +985,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                SettingInfo("Resolution / FPS", when (qualityPreset) { "Low Latency" -> "720p / 60 FPS target"; "Balanced" -> "720p / Auto FPS"; else -> "Automatic (recommended)" })
-                SettingInfo("Bitrate", "Automatic WebRTC adaptation")
+                SettingInfo("Resolution / FPS", when (qualityPreset) { "Low Latency" -> "720p / 60 FPS target"; "Balanced" -> "Up to 720p / 30 FPS"; "Sharper Video" -> "Up to 1080p / 60 FPS target"; else -> "Automatic (recommended)" })
+                SettingInfo("Bitrate", if (qualityPreset == "Sharper Video") "Adaptive · up to 18 Mbps" else "Automatic WebRTC adaptation")
+                Text("Choose on the host before starting a room. Changes apply to the next room. Sharper Video uses more bandwidth and may increase delay; it steps down if the connection struggles.", color = mutedText, fontSize = 12.sp)
                 SettingInfo("Display refresh", if (qualityPreset == "Low Latency") "Prefers 120 Hz on compatible displays" else "System default")
             }
             SettingSection("AUDIO") {
@@ -1197,19 +1210,7 @@ class MainActivity : ComponentActivity() {
         android.widget.Toast.makeText(this, "Room code copied", android.widget.Toast.LENGTH_SHORT).show()
     }
 
-    private fun connectionQuality(): String {
-        val d = betaDiagnostics
-        if (!d.connectionState.contains("CONNECTED", true)) return "OFFLINE"
-        val rtt = d.rttMs ?: 0.0
-        val jitter = d.jitterMs ?: 0.0
-        val recentLoss = d.recentPacketLossPercent ?: 0.0
-        return when {
-            rtt >= 220 || jitter >= 55 || recentLoss >= 8.0 -> "POOR"
-            rtt >= 140 || jitter >= 35 || recentLoss >= 3.0 -> "FAIR"
-            rtt >= 75 || jitter >= 20 || recentLoss >= 1.0 -> "GOOD"
-            else -> "EXCELLENT"
-        }
-    }
+    private fun connectionQuality(): String = ConnectionIndicatorPolicy.quality(betaDiagnostics, android.os.SystemClock.elapsedRealtime())
 
     private fun isFailureStatus(status: String) = status.contains("failed", true) || status.contains("error", true) || status.contains("not found", true) || status.contains("denied", true) || status.contains("version mismatch", true)
 
@@ -1320,8 +1321,10 @@ class MainActivity : ComponentActivity() {
                     val slot = claim.playerSlot
                     if (!isCurrentSession(generation, code)) return@runOnUiThread staleSessionCallback("P$slot claim joined", generation)
                     ensureRemoteControllerSlot(slot, "remote slot claimed")
+                    val newlyJoined = slot !in hostClaimedSlots
                     hostClaimedSlots = hostClaimedSlots + slot
                     hostDisplayNames = hostDisplayNames + (slot to claim.displayName)
+                    if (newlyJoined) android.widget.Toast.makeText(this, "${claim.displayName} joined as Player $slot", android.widget.Toast.LENGTH_SHORT).show()
                     Log.d(TAG, "P$slot joined room; stable slot assigned")
                 } },
                 { claim -> runOnUiThread {
@@ -2237,10 +2240,7 @@ class MainActivity : ComponentActivity() {
         val metrics = resources.displayMetrics
         val sourceWidth = metrics.widthPixels.coerceAtLeast(2)
         val sourceHeight = metrics.heightPixels.coerceAtLeast(2)
-        val targetLongEdge = 1280.0
-        val scale = minOf(1.0, targetLongEdge / maxOf(sourceWidth, sourceHeight))
-        val width = ((sourceWidth * scale).toInt() / 2 * 2).coerceAtLeast(2)
-        val height = ((sourceHeight * scale).toInt() / 2 * 2).coerceAtLeast(2)
+        val (width, height) = StreamingPresetPolicy.captureSize(sourceWidth, sourceHeight, qualityPreset)
         val refreshRate = currentRefreshRate()
         val fps = when (qualityPreset) { "Balanced" -> 30; else -> if (refreshRate >= 50f) 60 else 30 }
         Log.d(TAG, "Capture profile selected: preset=$qualityPreset ${width}x$height@$fps source=${sourceWidth}x$sourceHeight refreshRate=$refreshRate")

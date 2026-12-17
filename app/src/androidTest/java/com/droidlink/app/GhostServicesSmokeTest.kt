@@ -87,12 +87,31 @@ class GhostServicesSmokeTest {
         assertNull("Room create failed: ${error.get()}", error.get())
         val room = code.get()!!
         try {
+            val firstObservedName = AtomicReference<String?>()
+            val firstClaimObserved = CountDownLatch(1)
+            val renamedClaimObserved = CountDownLatch(1)
+            firebase.listenForRemoteClaims(room, "ghost-profile-smoke", { claim ->
+                firstObservedName.compareAndSet(null, claim.displayName)
+                firstClaimObserved.countDown()
+                if (claim.displayName == "Ghost Renamed") renamedClaimObserved.countDown()
+            }, {}, { error.set(it) })
             // Joining our own room exercises the read path and version gate without a second device.
             val claimed = CountDownLatch(1); val claimError = AtomicReference<String?>()
             val assignment = AtomicReference<RemoteSlotAssignment?>()
             firebase.claimRemoteSlot(room, "ghost-smoke-joiner", metadata, { assignment.set(it); claimed.countDown() }, { claimError.set(it); claimed.countDown() })
             assertTrue("Slot claim did not answer", claimed.await(30, TimeUnit.SECONDS))
             assertNull("Slot claim failed: ${claimError.get()}", claimError.get())
+            assertTrue("Host did not observe the claim", firstClaimObserved.await(10, TimeUnit.SECONDS))
+            assertEquals("Name must arrive with the initial claim", metadata.displayName, firstObservedName.get())
+            val reclaimed = CountDownLatch(1)
+            val retained = AtomicReference<RemoteSlotAssignment?>()
+            firebase.claimRemoteSlot(room, "ghost-smoke-joiner", metadata.copy(displayName = "Ghost Renamed"), {
+                retained.set(it); reclaimed.countDown()
+            }, { claimError.set(it); reclaimed.countDown() })
+            assertTrue("Slot reclaim did not answer", reclaimed.await(10, TimeUnit.SECONDS))
+            assertNull(claimError.get())
+            assertEquals("Profile changes must retain the player slot", assignment.get(), retained.get())
+            assertTrue("Host did not observe the new name", renamedClaimObserved.await(10, TimeUnit.SECONDS))
             assignment.get()?.let { firebase.releaseRemoteSlot(room, it) }
             Log.i("GhostSmoke", "FIREBASE_SMOKE ok create=true claim=true slot=P${assignment.get()?.playerSlot} package=${BuildConfig.APPLICATION_ID}")
         } finally {
