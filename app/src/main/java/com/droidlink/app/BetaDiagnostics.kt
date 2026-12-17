@@ -248,6 +248,7 @@ object StreamingPresetPolicy {
 object ControllerTransportPolicy {
     const val ANALOG_SEND_INTERVAL_MS = 10L
     const val ANALOG_HEARTBEAT_MS = 250L
+    const val DIGITAL_RESYNC_RETRY_MS = 100L
     const val MAX_ANALOG_BUFFERED_BYTES = 1L * 1024L
     const val MAX_CAPTURE_BACKLOG_MS = 300L
     const val STALE_ANALOG_RTT_THRESHOLD_MS = MAX_CAPTURE_BACKLOG_MS // Legacy name; RTT is not packet residence time.

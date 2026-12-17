@@ -202,6 +202,8 @@ class MainActivity : ComponentActivity() {
     private val dpadSources = mutableMapOf<Int, DpadSource>()
     private val joinerDpadKeys = mutableSetOf<LogicalControl>()
     private val joinerDpadState = DpadStateMachine()
+    private val digitalResync = DigitalResyncState()
+    private val digitalResyncRetry = Runnable { if (digitalResync.pending && controlChannelOpen) resyncDigitalState("send failure retry") }
     private var dpadDuplicateDrops = 0L
     private var activeSessionId = "none"
     private var sessionGeneration = 0L
@@ -1616,6 +1618,8 @@ class MainActivity : ComponentActivity() {
             if (!isCurrentSession(generation, code)) { staleSessionCallback("data channel", generation); return@runOnUiThread }
             if (label == "droidlink-controls") {
                 controlChannelOpen = state == DataChannel.State.OPEN
+                if (state == DataChannel.State.OPEN) { if (digitalResync.channelOpened()) resyncDigitalState("control channel reopened") }
+                else if (state == DataChannel.State.CLOSING || state == DataChannel.State.CLOSED) digitalResync.channelClosed()
                 updateControllerDiagnostics { copy(remoteControllerTransportStatus = if (controlChannelOpen) "Connected" else state.name) }
             }
             Log.d(TAG, "P$slot client DataChannel $label $state")
@@ -1955,6 +1959,39 @@ class MainActivity : ComponentActivity() {
                 Log.d(TAG, "REMOTE_CONTROLLER_REGISTERED: assignedSlot=P$slot virtualController=${RemotePlayerSlots.controllerDeviceName(slot)} reason=$reason status=${backend.status.label}")
             }
         }
+    }
+
+    private fun onDigitalSendFailed(type: String) {
+        digitalResync.sendFailed()
+        Log.w(TAG, "CONTROL_DIGITAL_SEND_LOST: type=$type action=RESYNC_PENDING channelOpen=$controlChannelOpen")
+        mainHandler.removeCallbacks(digitalResyncRetry)
+        if (controlChannelOpen) mainHandler.postDelayed(digitalResyncRetry, ControllerTransportPolicy.DIGITAL_RESYNC_RETRY_MS)
+    }
+
+    /** Host clears to neutral, then the joiner replays what is physically held now. Never replays released input. */
+    private fun resyncDigitalState(reason: String) {
+        mainHandler.removeCallbacks(digitalResyncRetry)
+        if (!clientControlActive || activeSessionId == "none") return
+        val slot = remoteSlotAssignment?.playerSlot ?: return
+        val device = "device-$lastControllerDeviceId"
+        val sentAt = android.os.SystemClock.elapsedRealtime()
+        val rtt = lastControlRoundTripMs ?: 0L
+        var ok = clientRtc.sendControlMessage("RESET|$activeSessionId|$device|$slot|${++digitalSequence}|$sentAt|resync $reason")
+        val held = digitalResync.heldKeys()
+        if (ok) held.forEach { key ->
+            ok = ok && clientRtc.sendControlMessage("KEY|$activeSessionId|$device|$slot|${++digitalSequence}|$sentAt|0|$rtt|$key|DOWN")
+        }
+        val dpad = joinerDpadState.state
+        if (ok && dpad != DpadState()) ok = clientRtc.sendControlMessage("DPAD|$activeSessionId|$device|$slot|${++digitalSequence}|$sentAt|0|$rtt|${dpad.x}|${dpad.y}|RESYNC")
+        if (!ok) {
+            digitalResync.sendFailed()
+            Log.w(TAG, "CONTROL_DIGITAL_RESYNC_DEFERRED: reason=$reason channelOpen=$controlChannelOpen")
+            if (controlChannelOpen) mainHandler.postDelayed(digitalResyncRetry, ControllerTransportPolicy.DIGITAL_RESYNC_RETRY_MS)
+            return
+        }
+        digitalResync.resynced()
+        if (lastAxes.none { it.isNaN() }) sendAnalogUpdate(lastAxes.copyOf(), android.os.SystemClock.uptimeMillis(), heartbeat = true)
+        Log.w(TAG, "CONTROL_DIGITAL_RESYNC: reason=$reason held=${held.size} dpad=${dpad.label}")
     }
 
     private fun sendNeutralReset(reason: String) {
@@ -2298,6 +2335,7 @@ class MainActivity : ComponentActivity() {
         watchdogNeutralResets = 0L; controllerHealthTicks = 0
         logicalControllerState = ControllerInputState(); controllerTestDisplayState = ControllerInputState(); lastControllerTestUiMs = 0L
         resetLocalDpadState("session cleanup"); dpadDuplicateDrops = 0L
+        digitalResync.clear()
         controllerWindowPackets = 0; controllerWindowStart = android.os.SystemClock.elapsedRealtime(); betaDiagnostics = BetaDiagnostics()
         updateLocalControllerAvailability("session cleanup")
         updateSessionActive(false)
@@ -2331,7 +2369,7 @@ class MainActivity : ComponentActivity() {
 
     private fun noteController(deviceId: Int, name: String?) {
         if (lastControllerDeviceId == deviceId) return
-        if (lastControllerDeviceId != -1) { sendNeutralReset("controller changed"); resetLocalDpadState("controller changed") }
+        if (lastControllerDeviceId != -1) { sendNeutralReset("controller changed"); resetLocalDpadState("controller changed"); digitalResync.clearHeld() }
         lastControllerDeviceId = deviceId
         localControllerDeviceIds.add(deviceId)
         updateLocalControllerAvailability("input event")
@@ -2344,8 +2382,9 @@ class MainActivity : ComponentActivity() {
         val captureDelayMs = (android.os.SystemClock.uptimeMillis() - event.eventTime).coerceAtLeast(0L)
         val message = "KEY|$activeSessionId|device-$lastControllerDeviceId|$slot|${++digitalSequence}|${android.os.SystemClock.elapsedRealtime()}|$captureDelayMs|${lastControlRoundTripMs ?: 0L}|$keyCode|$action"
         recordControllerPacket()
+        digitalResync.key(keyCode, action == "DOWN")
         Log.d(TAG, "JOINER_INPUT_RECEIVED: player=$slot deviceId=${event.deviceId} device=${event.device?.name ?: "unknown"} type=BUTTON key=${KeyEvent.keyCodeToString(keyCode)} action=$action")
-        clientRtc.sendControlMessage(message)
+        if (!clientRtc.sendControlMessage(message)) onDigitalSendFailed("KEY")
     }
 
     private fun handleDpadKey(keyCode: Int, down: Boolean, event: KeyEvent): Boolean {
@@ -2406,7 +2445,7 @@ class MainActivity : ComponentActivity() {
         val sentAt = android.os.SystemClock.elapsedRealtime()
         val message = "DPAD|$activeSessionId|device-$deviceId|$slot|${++digitalSequence}|$sentAt|$captureMs|${lastControlRoundTripMs ?: 0L}|${next.x}|${next.y}|$source"
         recordControllerPacket()
-        clientRtc.sendControlMessage(message)
+        if (!clientRtc.sendControlMessage(message)) onDigitalSendFailed("DPAD")
         Log.d(TAG, "JOINER_INPUT_RECEIVED: player=$slot deviceId=$deviceId type=DPAD state=${next.label} source=$source")
         Log.d(TAG, "DPAD_LOGICAL_STATE: side=joiner state=${next.label} source=$source sequence=$digitalSequence")
         if (next == DpadState()) Log.d(TAG, "DPAD_NEUTRAL_SENT: side=joiner sequence=$digitalSequence")
@@ -2477,7 +2516,7 @@ class MainActivity : ComponentActivity() {
             { runnable, delay -> mainHandler.postDelayed(runnable, delay); Unit },
             { runnable -> mainHandler.removeCallbacks(runnable) },
             { values, time -> sendAnalogUpdate(values, time) }
-        )
+        ).apply { deliverBeforeReplace = AnalogPulsePolicy::wouldEraseTriggerPeak }
     }
 
     private val analogHeartbeat by lazy {
