@@ -280,7 +280,11 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val disconnectGraceRunnable = Runnable {
-        if (joinSessionState == JoinSessionState.Reconnecting) {
+        if (joinSessionState == JoinSessionState.Connecting) {
+            // First attempt never connected: release the slot and fail cleanly instead of waiting forever.
+            Log.e(TAG, "INITIAL CONNECT GRACE EXPIRED: PeerConnection never reached CONNECTED")
+            transitionJoinFailure("Couldn't connect to the host - check both networks and retry")
+        } else if (joinSessionState == JoinSessionState.Reconnecting) {
             clientControlActive = false
             transitionJoinState(JoinSessionState.Failed, "reconnect grace expired", "Reconnection failed - retry the session")
             Log.e(TAG, "RECONNECT GRACE EXPIRED: PeerConnection remained DISCONNECTED for 15 seconds")
@@ -1656,7 +1660,8 @@ class MainActivity : ComponentActivity() {
                 }
                 PeerConnection.PeerConnectionState.FAILED -> {
                     sendNeutralReset("PeerConnection FAILED")
-                    transitionJoinState(JoinSessionState.Reconnecting, "PeerConnection FAILED", if (activeNetworkState.available) "Connection lost — retrying" else "No internet connection")
+                    if (joinSessionState.showsActiveSession) transitionJoinState(JoinSessionState.Reconnecting, "PeerConnection FAILED", if (activeNetworkState.available) "Connection lost — retrying" else "No internet connection")
+                    else clientStatus = if (activeNetworkState.available) "Connection attempt failed - retrying..." else "No internet connection"
                     mainHandler.removeCallbacks(disconnectGraceRunnable)
                     mainHandler.postDelayed(disconnectGraceRunnable, NetworkRecoveryPolicy.FAILED_SESSION_GRACE_MS)
                 }

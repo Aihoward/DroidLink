@@ -5,6 +5,8 @@ enum class JoinSessionState {
 
     fun allows(next: JoinSessionState): Boolean = when {
         next == this -> false
+        // Only a session that actually connected can be "reconnecting"; a failed first attempt is not.
+        next == Reconnecting -> this == Connected
         this == Connected -> next in setOf(Reconnecting, Failed, Disconnected)
         this == Reconnecting -> next in setOf(Connected, Failed, Disconnected)
         this == Failed || this == Disconnected -> next == Idle || next == LookingForRoom

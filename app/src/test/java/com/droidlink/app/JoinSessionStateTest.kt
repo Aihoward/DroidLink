@@ -17,4 +17,11 @@ class JoinSessionStateTest {
         assertTrue(JoinSessionState.Reconnecting.allows(JoinSessionState.Disconnected))
         assertFalse(JoinSessionState.Reconnecting.allows(JoinSessionState.Connecting))
     }
+
+    @Test fun first_connection_attempt_cannot_show_reconnecting() {
+        assertFalse(JoinSessionState.Connecting.allows(JoinSessionState.Reconnecting))
+        assertFalse(JoinSessionState.Negotiating.allows(JoinSessionState.Reconnecting))
+        assertTrue(JoinSessionState.Connecting.allows(JoinSessionState.Failed))
+        assertTrue(JoinSessionState.Connecting.allows(JoinSessionState.Connected))
+    }
 }
