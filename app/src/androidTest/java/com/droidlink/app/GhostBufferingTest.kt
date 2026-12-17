@@ -183,6 +183,43 @@ class GhostBufferingTest {
         }
     }
 
+    @Test fun debugLocalStreamingHelperReportsHardwarePipelineWithoutCaptureConsent() {
+        initialize()
+        val egl = EglBase.create()
+        val factory = PeerConnectionFactory.builder()
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext)).createPeerConnectionFactory()
+        val source = factory.createVideoSource(true)
+        val track = factory.createVideoTrack("ghost-helper-smoke", source)
+        val loop = LocalVideoLoopback(factory)
+        var stopped = false
+        try {
+            loop.start(track)
+            source.adaptOutputFormat(640, 360, 60)
+            source.capturerObserver.onCapturerStarted(true)
+            repeat(120) { index ->
+                val buffer = JavaI420Buffer.allocate(640, 360)
+                buffer.dataY.apply { while (hasRemaining()) put(if (index % 2 == 0) 80.toByte() else 160.toByte()) }
+                buffer.dataU.apply { while (hasRemaining()) put(128.toByte()) }
+                buffer.dataV.apply { while (hasRemaining()) put(128.toByte()) }
+                val frame = VideoFrame(buffer, 0, System.nanoTime())
+                try { source.capturerObserver.onFrameCaptured(frame) } finally { frame.release() }
+                SystemClock.sleep(17)
+            }
+            SystemClock.sleep(300)
+            val report = loop.stopAndReport(2400)
+            stopped = true
+            assertTrue(report.getInt("decodedSinkFrames") > 30)
+            val sample = report.getJSONArray("samples").getJSONObject(0)
+            assertTrue(sample.getJSONObject("sender").getDouble("framesEncoded") > 30)
+            assertTrue(sample.getJSONObject("receiver").getDouble("framesDecoded") > 30)
+            assertEquals("video/H264", sample.getJSONObject("receiver").getString("mimeType"))
+        } finally {
+            if (!stopped) loop.stopAndReport(0)
+            track.dispose(); source.dispose(); factory.dispose(); egl.release()
+        }
+    }
+
     private fun description(peer: PeerConnection, offer: Boolean): SessionDescription {
         val done = CountDownLatch(1)
         var result: SessionDescription? = null

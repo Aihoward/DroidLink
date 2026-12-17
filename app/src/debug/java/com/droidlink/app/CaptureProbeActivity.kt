@@ -22,8 +22,9 @@ import org.webrtc.*
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 
-/** Debug-only, consented 30-second local capture probe. Never saves/transmits screen pixels. */
+/** Debug-only, consented local capture/stream probe. No recording or off-device peer. */
 class CaptureProbeActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private var capture: ScreenCapturerAndroid? = null
@@ -41,6 +42,8 @@ class CaptureProbeActivity : Activity() {
     private var previousFrameNs = 0L
     private var forward: ForwardFirstCapturerObserver? = null
     private var finished = false
+    private val worker = Executors.newSingleThreadExecutor()
+    private var loopback: LocalVideoLoopback? = null
     private var captureWidth = 0
     private var captureHeight = 0
     private lateinit var pattern: Pattern
@@ -90,7 +93,10 @@ class CaptureProbeActivity : Activity() {
             PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(applicationContext)
                 .setFieldTrials(StreamingLatencyPolicy.RECEIVE_FIELD_TRIALS).createInitializationOptions())
             egl = EglBase.create()
-            factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+            factory = PeerConnectionFactory.builder()
+                .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl!!.eglBaseContext, true, true))
+                .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl!!.eglBaseContext))
+                .createPeerConnectionFactory()
             source = factory!!.createVideoSource(true)
             val metrics = resources.displayMetrics
             val scale = minOf(1.0, 1280.0 / maxOf(metrics.widthPixels, metrics.heightPixels))
@@ -107,21 +113,47 @@ class CaptureProbeActivity : Activity() {
             }, { Log.w("GhostProjectionTest", "OPTIONAL_DIAGNOSTIC_FAILURE", it) })
             track = factory!!.createVideoTrack("ghost-local-projection", source)
             track!!.addSink { adapted.incrementAndGet() }
+            loopback = LocalVideoLoopback(factory!!)
+            File(filesDir, "ghost-capture-stage.txt").writeText("connecting-local-stream")
+            pattern.status = "Preparing local encoder, RTP and decoder..."
+            pattern.invalidate()
+            worker.execute {
+                try {
+                    loopback!!.start(track!!)
+                    handler.post { if (!finished) beginCapture() }
+                } catch (error: Exception) {
+                    handler.post { finishProbe("local pipeline setup failed") }
+                }
+            }
+        } catch (error: Exception) {
+            Log.e("GhostProjectionTest", "PROBE_FAILED ${error.javaClass.simpleName}")
+            finishProbe("capture failed")
+        }
+    }
+
+    private fun beginCapture() {
+        try {
             capture = ScreenCapturerAndroid(permission!!, object : MediaProjection.Callback() {
                 override fun onStop() { handler.post { finishProbe("projection stopped") } }
             })
             capture!!.initialize(helper, applicationContext, forward)
             startedAt = SystemClock.elapsedRealtime()
-            capture!!.startCapture(width, height, 60)
+            capture!!.startCapture(captureWidth, captureHeight, 60)
             File(filesDir, "ghost-capture-stage.txt").writeText("capturing-for-30-seconds")
-            pattern.status = "CAPTURING: 30-second local test. No video saved or sent."
+            pattern.status = "CAPTURING: 30-second local test. Local-only video test. No recording saved."
             pattern.running = true
             pattern.invalidate()
-            Log.i("GhostProjectionTest", "START width=$width height=$height requestedFps=60 durationSeconds=30")
+            Log.i("GhostProjectionTest", "START width=$captureWidth height=$captureHeight requestedFps=60 durationSeconds=30")
             handler.postDelayed({ finishProbe("automatic timeout") }, 30_000)
-        } catch (error: Exception) {
-            Log.e("GhostProjectionTest", "PROBE_FAILED ${error.javaClass.simpleName}")
-            finishProbe("capture failed")
+            handler.postDelayed(statsTick, 5_000)
+        } catch (error: Exception) { finishProbe("capture failed") }
+    }
+
+    private val statsTick = object : Runnable {
+        override fun run() {
+            if (finished) return
+            worker.execute { loopback?.sample(SystemClock.elapsedRealtime() - startedAt) }
+            handler.postDelayed(this, 5_000)
         }
     }
 
@@ -136,33 +168,52 @@ class CaptureProbeActivity : Activity() {
         capture = null
         try { helper?.dispose() } catch (_: Exception) { }
         helper = null
+        stopService(Intent(this, ScreenCaptureService::class.java))
+        val active = loopback
+        if (active != null) {
+            worker.execute {
+                val stats = try { active.stopAndReport(elapsed) }
+                    catch (error: Exception) { JSONObject().put("status", "local-stream-stats-failed") }
+                handler.post { persistAndRelease(reason, elapsed, stats) }
+                worker.shutdown()
+            }
+        } else {
+            persistAndRelease(reason, elapsed, null)
+            worker.shutdown()
+        }
+    }
+
+    private fun persistAndRelease(reason: String, elapsed: Long, streaming: JSONObject?) {
         try { track?.dispose() } catch (_: Exception) { }
         try { source?.dispose() } catch (_: Exception) { }
         try { factory?.dispose() } catch (_: Exception) { }
         try { egl?.release() } catch (_: Exception) { }
         track = null; source = null; factory = null; egl = null
         stopService(Intent(this, ScreenCaptureService::class.java))
-        if (startedAt != 0L) {
+        run {
             val report = JSONObject().apply {
                 put("recordedAtEpochMs", System.currentTimeMillis())
                 put("reason", reason)
+                put("captureStarted", startedAt != 0L)
                 put("durationMs", elapsed)
                 put("width", captureWidth); put("height", captureHeight)
                 put("requestedFps", 60)
                 put("capturedFrames", captured.get()); put("adaptedFrames", adapted.get())
                 put("captureIntervalUs", JSONObject(intervals.snapshotJson()))
-                put("sampledSourceForwardUs", JSONObject(forward!!.forwardDurations.snapshotJson()))
-                put("scope", "consented-MediaProjection-to-VideoSource")
-                put("excludes", "encode,network,render,display")
+                put("sampledSourceForwardUs", forward?.forwardDurations?.snapshotJson()?.let(::JSONObject) ?: JSONObject.NULL)
+                put("scope", "consented-MediaProjection-hardware-preferred-local-RTP-decode")
+                put("localStreaming", streaming ?: JSONObject.NULL)
+                put("excludes", "internet,remote-device,game,input-to-screen,renderer,display")
             }
             // App-private, numeric diagnostic report only. Never store screen pixels or consent token.
-            val temporary = File(filesDir, "ghost-capture-report.tmp")
+            val temporary = File(filesDir, "ghost-stream-report.tmp")
             temporary.writeText(report.toString(2))
-            check(temporary.renameTo(File(filesDir, "ghost-capture-report.json")))
+            check(temporary.renameTo(File(filesDir, "ghost-stream-report.json")))
             File(filesDir, "ghost-capture-stage.txt").writeText("finished-report-saved")
         }
+        loopback = null
         permission = null
-        Log.i("GhostProjectionTest", "RESULT reason=$reason durationMs=$elapsed captured=${captured.get()} adapted=${adapted.get()} intervalUs=${intervals.snapshotJson()} sampledForwardUs=${forward?.forwardDurations?.snapshotJson()} scope=consented-MediaProjection-to-VideoSource excludes=encode+network+render+display")
+        Log.i("GhostProjectionTest", "STREAM_RESULT reason=$reason durationMs=$elapsed captured=${captured.get()} adapted=${adapted.get()} report=ghost-stream-report.json")
         pattern.status = "TEST FINISHED. Screen capture stopped. You can return to DroidLink."
         pattern.invalidate()
     }
