@@ -34,6 +34,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".ghost"
+            versionNameSuffix = "-ghost-dev"
+        }
         release {
             signingConfig = signingConfigs.getByName("release")
             optimization {
