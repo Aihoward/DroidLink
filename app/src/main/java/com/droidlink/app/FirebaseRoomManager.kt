@@ -10,17 +10,16 @@ data class RemoteParticipantClaim(val playerSlot: Int, val joinerId: String, val
 class FirebaseRoomManager {
     companion object {
         private const val TAG = "DroidLink"
-        private const val DATABASE_URL =
-            "https://droidlink-4142e-default-rtdb.firebaseio.com"
     }
 
     private data class ValueRegistration(val owner: String, val query: Query, val listener: ValueEventListener)
     private data class ChildRegistration(val owner: String, val query: Query, val listener: ChildEventListener)
 
     private val secureRandom = SecureRandom()
-    // Use the explicit instance URL so signaling does not depend on
-    // google-services.json having been downloaded after RTDB was provisioned.
-    private val rooms = FirebaseDatabase.getInstance(DATABASE_URL).getReference("rooms")
+    // Firebase's checked-in Android resources already specify the same database
+    // URL. Use the configured instance so staging Auth, friends and rooms
+    // cannot accidentally point to different projects.
+    private val rooms = FirebaseDatabase.getInstance().getReference("rooms")
     private val valueListeners = mutableListOf<ValueRegistration>()
     private val childListeners = mutableListOf<ChildRegistration>()
     private val claimDisconnects = mutableMapOf<String, OnDisconnect>()

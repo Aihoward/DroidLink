@@ -11,7 +11,7 @@ import com.google.firebase.database.*
  */
 class FriendsRepository(private val onState: (FriendState) -> Unit) {
     private val auth by lazy { FirebaseAuth.getInstance() }
-    private val db by lazy { FirebaseDatabase.getInstance("https://droidlink-4142e-default-rtdb.firebaseio.com") }
+    private val db by lazy { FirebaseDatabase.getInstance() }
     private val root get() = db.reference
     private val handler = Handler(Looper.getMainLooper())
     private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()

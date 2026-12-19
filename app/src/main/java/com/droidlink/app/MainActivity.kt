@@ -216,7 +216,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var sessionGeneration = 0L
     private val videoRecovery = VideoRecoveryPolicy()
     private var automaticRejoinUsed = false
-    private var lastMeaningfulInputMs = 0L
+    @Volatile private var lastMeaningfulInputMs = 0L
     private var lastJoinOffer: String? = null
     private var firstRemoteFrameRendered = false
     @Volatile private var lastRendererFrameMs = 0L
@@ -607,6 +607,7 @@ class MainActivity : ComponentActivity() {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("FRIENDS", color = neonGreen, fontWeight = FontWeight.Black, fontSize = 26.sp)
+            if (friendState.status.isNotBlank()) Text(friendState.status, color = neonGreen, fontSize = 13.sp)
             if (friendState.id.isEmpty()) {
                 Text("Connect your local profile to a Friend ID. Room-code multiplayer still works without friends.", color = mutedText)
                 NeonButton(if (friendState.loading) "CONNECTING…" else "CONNECT FRIENDS", enabled = !friendState.loading) {
@@ -687,7 +688,6 @@ class MainActivity : ComponentActivity() {
                 }
                 Text("Friend IDs are tied to this app installation. Keep your app data to keep your friends. Invites expire after two minutes.", color = mutedText, fontSize = 12.sp)
             }
-            if (friendState.status.isNotBlank()) Text(friendState.status, color = neonGreen, fontSize = 13.sp)
         }
         blockTarget?.let { target ->
             AlertDialog(onDismissRequest = { blockTarget = null }, title = { Text("Block player?") },

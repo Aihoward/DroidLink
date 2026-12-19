@@ -23,6 +23,9 @@ jobs:
           java-version: '25'
           cache: gradle
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: 'false'
       - name: Verify Android SDK dependencies
         run: sdkmanager "platforms;android-37" "ndk;27.0.12077973"
       - name: Test and compile beta

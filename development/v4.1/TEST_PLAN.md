@@ -12,7 +12,7 @@ Base: 4.0 Stable (not the main branch's legacy 3.7 source). Stable application I
 
 ## Before testing the friends service
 
-1. In a **staging Firebase project** configured for the app, enable Authentication → Anonymous provider. Firebase setup must have a valid API key. Never include private credentials in Git.
+1. In a **staging Firebase project** configured for the app, enable Authentication → Anonymous provider. Firebase setup must have a valid API key. For local staging, supply the staging Android Firebase resource values in place of the local app/src/main/res/values/firebase_config.xml values (do not commit that config). Both room signaling and friends use the same configured default database. Never include private credentials in Git.
 2. Run the rules tests against the local Firebase Realtime Database emulator before deploying anything (see tools/friend-rules-tests/README.md). The new rules isolate and protect social paths; the existing unauthenticated six-digit room rules are deliberately unchanged.
 3. Deploy the reviewed database.rules.json to staging only. Verify 4.0 room code behavior remains unchanged.
 4. Build and install the same variant on both devices. Do not overwrite a production stable install with a different signing key.
@@ -35,4 +35,4 @@ Install with the existing development workflow. Network and physical Android dev
 
 ## Status
 
-Source and unit tests added, but Android compilation and emulator/device testing remain release gates. The development environment could not download the Gradle distribution. Do not publish a release or production database rules until these pass.
+Source and unit tests added. Firebase emulator rules integration test passed in GitHub Actions. Android compilation and physical-device testing remain release gates. The development environment could not download the Gradle distribution. See beta CI checks for current results; do not publish a release or production database rules until all gates pass.
