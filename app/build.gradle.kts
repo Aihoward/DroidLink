@@ -13,8 +13,8 @@ android {
         applicationId = "com.droidlink.app"
         minSdk = 29
         targetSdk = 37
-        versionCode = 47
-        versionName = "4.0"
+        versionCode = 48
+        versionName = "4.1-beta"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK:=src/main/jni/Application.mk" } }
@@ -71,6 +71,7 @@ android {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.3.0"))
     implementation("com.google.firebase:firebase-database")
+    implementation("com.google.firebase:firebase-auth")
     implementation("io.github.webrtc-sdk:android:144.7559.12")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

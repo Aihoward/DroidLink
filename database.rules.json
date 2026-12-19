@@ -7,6 +7,78 @@
         ".read": "$room.matches(/^[0-9]{6}$/)",
         ".write": "$room.matches(/^[0-9]{6}$/)"
       }
+    },
+    "friendProfiles": {
+      "$uid": {
+        ".read": "auth != null && $uid.matches(/^[A-Za-z0-9_-]{20,128}$/)",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['displayName'])",
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "friendRequests": {
+      ".indexOn": [
+        "sender",
+        "recipient"
+      ],
+      ".read": "auth != null && ((query.orderByChild === 'sender' && query.equalTo === auth.uid) || (query.orderByChild === 'recipient' && query.equalTo === auth.uid))",
+      "$key": {
+        ".read": "auth != null && (data.child('sender').val() === auth.uid || data.child('recipient').val() === auth.uid)",
+        ".write": "auth != null && ((!newData.exists() && (data.child('sender').val() === auth.uid || data.child('recipient').val() === auth.uid)) || (!data.exists() && newData.child('sender').val() === auth.uid && newData.child('status').val() === 'pending' && root.child('friendProfiles').child(auth.uid).exists() && root.child('friendProfiles').child(newData.child('recipient').val()).exists() && !root.child('friendRequests').child(newData.child('recipient').val() + '_' + auth.uid).exists() && (!root.child('friendBlocks').child(auth.uid).child(newData.child('recipient').val()).exists() && !root.child('friendBlocks').child(newData.child('recipient').val()).child(auth.uid).exists())) || (data.child('recipient').val() === auth.uid && data.child('status').val() === 'pending' && newData.child('status').val() === 'accepted' && newData.child('sender').val() === data.child('sender').val() && newData.child('recipient').val() === auth.uid && (!root.child('friendBlocks').child(auth.uid).child(data.child('sender').val()).exists() && !root.child('friendBlocks').child(data.child('sender').val()).child(auth.uid).exists())))",
+        ".validate": "newData.hasChildren(['sender','recipient','status']) && newData.child('sender').val() !== newData.child('recipient').val() && $key === newData.child('sender').val() + '_' + newData.child('recipient').val()",
+        "sender": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+        },
+        "recipient": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+        },
+        "status": {
+          ".validate": "newData.val() === 'pending' || newData.val() === 'accepted'"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "friendBlocks": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$other": {
+          ".write": "auth != null && auth.uid === $uid && $other !== $uid && $other.matches(/^[A-Za-z0-9_-]{20,128}$/)",
+          ".validate": "newData.val() === true"
+        }
+      }
+    },
+    "friendPresence": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || ((root.child('friendRequests').child(auth.uid + '_' + $uid).child('status').val() === 'accepted' || root.child('friendRequests').child($uid + '_' + auth.uid).child('status').val() === 'accepted') && (!root.child('friendBlocks').child(auth.uid).child($uid).exists() && !root.child('friendBlocks').child($uid).child(auth.uid).exists())))",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isNumber() && newData.val() >= now - 5000 && newData.val() <= now + 5000"
+      }
+    },
+    "friendInvites": {
+      "$recipient": {
+        ".read": "auth != null && auth.uid === $recipient",
+        "$sender": {
+          ".read": "auth != null && auth.uid === $sender",
+          ".write": "auth != null && ((!newData.exists() && (auth.uid === $recipient || auth.uid === $sender)) || (auth.uid === $sender && $sender !== $recipient && (root.child('friendRequests').child($sender + '_' + $recipient).child('status').val() === 'accepted' || root.child('friendRequests').child($recipient + '_' + $sender).child('status').val() === 'accepted') && (!root.child('friendBlocks').child($sender).child($recipient).exists() && !root.child('friendBlocks').child($recipient).child($sender).exists()) && root.child('rooms').child(newData.child('roomCode').val()).exists() && (!data.exists() || now - data.child('createdAt').val() >= 30000)))",
+          ".validate": "newData.hasChildren(['roomCode','createdAt'])",
+          "roomCode": {
+            ".validate": "newData.isString() && newData.val().matches(/^[0-9]{6}$/)"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber() && newData.val() >= now - 5000 && newData.val() <= now + 5000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }

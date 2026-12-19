@@ -102,6 +102,12 @@ class MainActivity : ComponentActivity() {
     private val controllerBackends = java.util.concurrent.ConcurrentHashMap<Int, ControllerBackend>()
     private lateinit var menuMusicController: MenuMusicController
     private lateinit var profileStore: LocalProfileStore
+    private var friendState by mutableStateOf(FriendState())
+    private val friendsRepository by lazy { FriendsRepository {
+        friendState = it
+        if (it.id.isNotEmpty()) getSharedPreferences("droid_link_profile", MODE_PRIVATE).edit().putBoolean("friends_enabled", true).apply()
+    } }
+    private var friendInvitePicker by mutableStateOf(false)
     private lateinit var networkMonitor: NetworkStateMonitor
     private var controllerBackend: ControllerBackend = TransportOnlyBackend()
 
@@ -207,7 +213,14 @@ class MainActivity : ComponentActivity() {
     private val digitalResyncRetry = Runnable { if (digitalResync.pending && controlChannelOpen) resyncDigitalState("send failure retry") }
     private var dpadDuplicateDrops = 0L
     private var activeSessionId = "none"
-    private var sessionGeneration = 0L
+    @Volatile private var sessionGeneration = 0L
+    private val videoRecovery = VideoRecoveryPolicy()
+    private var automaticRejoinUsed = false
+    private var lastMeaningfulInputMs = 0L
+    private var lastJoinOffer: String? = null
+    private var firstRemoteFrameRendered = false
+    @Volatile private var lastRendererFrameMs = 0L
+    private var lastJoinRoomCode = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private var controllerHealthRunning = false
     private var controllerHealthTicks = 0
@@ -218,6 +231,11 @@ class MainActivity : ComponentActivity() {
             controllerHealthTicks++
             hostRtcBySlot.forEach { (slot, rtc) -> rtc.recoverControllerChannels("P$slot periodic health check") }
             val now = android.os.SystemClock.elapsedRealtime()
+            if (mode == "client" && joinSessionState == JoinSessionState.Connected && window.decorView.hasWindowFocus() && !sessionMenuOpen && !sessionSettingsOpen && !sessionStatsOpen && !sessionGameAudioOpen &&
+                VideoRecoveryPolicy.rendererStalled(now, lastRendererFrameMs, lastMeaningfulInputMs)) {
+                recoverJoin("Video stopped reaching the renderer", automatic = true)
+                return
+            }
             remoteInputSessions.forEach { (slot, input) ->
                 val state = input.logicalState
                 val axesActive = listOf(
@@ -280,16 +298,44 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val disconnectGraceRunnable = Runnable {
-        if (joinSessionState == JoinSessionState.Connecting) {
-            // First attempt never connected: release the slot and fail cleanly instead of waiting forever.
-            Log.e(TAG, "INITIAL CONNECT GRACE EXPIRED: PeerConnection never reached CONNECTED")
-            transitionJoinFailure("Couldn't connect to the host - check both networks and retry")
-        } else if (joinSessionState == JoinSessionState.Reconnecting) {
-            clientControlActive = false
-            transitionJoinState(JoinSessionState.Failed, "reconnect grace expired", "Reconnection failed - retry the session")
-            Log.e(TAG, "RECONNECT GRACE EXPIRED: PeerConnection remained DISCONNECTED for 15 seconds")
+        when (joinSessionState) {
+            JoinSessionState.LookingForRoom, JoinSessionState.Negotiating, JoinSessionState.Connecting ->
+                failJoinAndRelease("Connection timed out - check both networks and retry")
+            JoinSessionState.Reconnecting -> recoverJoin("Connection recovery timed out", automatic = true)
+            else -> Unit
         }
     }
+
+    private fun failJoinAndRelease(message: String) {
+        cleanupSession(deleteHostRoom = false)
+        transitionJoinState(JoinSessionState.Failed, "join timeout", "Connection failed: $message")
+    }
+
+    // Rebuild only the joining peer after the existing in-place ICE recovery expires,
+    // or on a confirmed video stall. The host's game/capture and other players stay active.
+    private fun recoverJoin(reason: String, automatic: Boolean) {
+        if (mode != "client" || !joinSessionState.showsActiveSession) return
+        if (automatic && automaticRejoinUsed) {
+            failJoinAndRelease("$reason - retry the session")
+            return
+        }
+        val room = activeSessionId
+        if (!SessionSecurityPolicy.validRoomCode(room)) return
+        val previousSlot = remoteSlotAssignment?.playerSlot
+        val previousOffer = lastJoinOffer
+        automaticRejoinUsed = true
+        Log.w(TAG, "JOIN_RECOVERY: reason=$reason automatic=$automatic slot=$previousSlot")
+        cleanupSession(deleteHostRoom = false)
+        sessionStarting = true
+        transitionJoinState(JoinSessionState.LookingForRoom, "rebuilding join connection", "Recovering video - reconnecting automatically...")
+        val generation = sessionGeneration
+        mainHandler.postDelayed({
+            if (mode != "client" || generation != sessionGeneration) return@postDelayed
+            sessionStarting = false
+            startJoin(room, recovery = true, oldSlot = previousSlot, oldOffer = previousOffer)
+        }, VideoRecoveryPolicy.AUTO_REJOIN_DELAY_MS)
+    }
+
     private val projectionReadyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != ScreenCaptureService.ACTION_READY) return
@@ -362,6 +408,7 @@ class MainActivity : ComponentActivity() {
             localDisplayName = profile.displayName
             if (profile.hasCustomAvatar) profileAvatar = profileStore.loadAvatarBitmap()?.asImageBitmap()
         }
+        if (getSharedPreferences("droid_link_profile", MODE_PRIVATE).getBoolean("friends_enabled", false)) friendsRepository.start(localDisplayName)
         enableImmersiveMode()
         ContextCompat.registerReceiver(this, projectionReadyReceiver, IntentFilter(ScreenCaptureService.ACTION_READY), ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -417,6 +464,7 @@ class MainActivity : ComponentActivity() {
                         }
                         if (sessionActive && !readinessVisible && !sessionMenuOpen && !sessionStatsOpen && !sessionSettingsOpen && !sessionGameAudioOpen) SessionMenuRevealLayer()
                         if (sessionMenuOpen) SessionMenu()
+                        if (friendInvitePicker) FriendInviteDialog()
                         if (sessionStatsOpen) SessionStats()
                         if (sessionSettingsOpen) SettingsScreen(inSession = true)
                         if (sessionGameAudioOpen) GameAudioPanel()
@@ -442,6 +490,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         logControllerLifecycle("activity paused")
         menuMusicController.onBackground()
+        if (mode != "host" || hostRoomCode.isEmpty()) friendsRepository.setActive(false)
         super.onPause()
     }
 
@@ -535,6 +584,7 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when (mainPage) {
                 "profile" -> ProfileScreen()
+                "friends" -> FriendsScreen()
                 "settings" -> SettingsScreen(inSession = false)
                 "stats" -> ConnectionStatsSummary(showBack = false)
                 "about" -> AboutScreen()
@@ -543,9 +593,140 @@ class MainActivity : ComponentActivity() {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             NavButton("HOME", mainPage == "home") { mainPage = "home" }
+            NavButton(if (friendState.invites.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
             NavButton("STATS", mainPage == "stats") { mainPage = "stats" }
             NavButton("ABOUT", mainPage == "about") { mainPage = "about" }
         }
+    }
+
+    @Composable private fun FriendsScreen() {
+        var friendId by remember { mutableStateOf("") }
+        var blockTarget by remember { mutableStateOf<String?>(null) }
+        var removeTarget by remember { mutableStateOf<FriendRelationship?>(null) }
+        LaunchedEffect(Unit) { friendsRepository.start(localDisplayName) }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("FRIENDS", color = neonGreen, fontWeight = FontWeight.Black, fontSize = 26.sp)
+            if (friendState.id.isEmpty()) {
+                Text("Connect your local profile to a Friend ID. Room-code multiplayer still works without friends.", color = mutedText)
+                NeonButton(if (friendState.loading) "CONNECTING…" else "CONNECT FRIENDS", enabled = !friendState.loading) {
+                    friendsRepository.start(localDisplayName)
+                }
+            } else {
+                StatusCard {
+                    Text("YOUR FRIEND ID", color = mutedText, fontSize = 12.sp)
+                    Text(friendState.id, color = Color.White, fontSize = 12.sp)
+                    NeonTextButton("COPY FRIEND ID", compact = true) {
+                        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                            .setPrimaryClip(ClipData.newPlainText("DroidLink Friend ID", friendState.id))
+                        android.widget.Toast.makeText(this@MainActivity, "Friend ID copied", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                OutlinedTextField(value = friendId, onValueChange = { friendId = it.take(128) },
+                    label = { Text("Friend ID") }, singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
+                    modifier = Modifier.fillMaxWidth())
+                NeonButton("ADD FRIEND", enabled = FriendPolicy.canRequest(friendState.id, friendId.trim())) {
+                    friendsRepository.addFriend(friendId)
+                }
+                if (friendState.invites.isNotEmpty()) {
+                    Text("GAME INVITES", color = neonGreen, fontWeight = FontWeight.Bold)
+                    friendState.invites.forEach { invite ->
+                        StatusCard {
+                            Text("${invite.displayName} invited you to play", color = Color.White)
+                            Row {
+                                NeonTextButton("JOIN", compact = true) {
+                                    friendsRepository.acceptInvite(invite) { code ->
+                                        if (mode == "menu" && !sessionStarting) { mode = "client"; startJoin(code) }
+                                    }
+                                }
+                                NeonTextButton("DISMISS", compact = true) { friendsRepository.dismissInvite(invite.sender) }
+                            }
+                        }
+                    }
+                }
+                val incoming = friendState.entries.filter { it.relationship.status == "pending" && it.relationship.recipient == friendState.id }
+                val outgoing = friendState.entries.filter { it.relationship.status == "pending" && it.relationship.sender == friendState.id }
+                val accepted = friendState.entries.filter { it.relationship.status == "accepted" }
+                if (incoming.isNotEmpty()) Text("FRIEND REQUESTS", color = neonGreen, fontWeight = FontWeight.Bold)
+                incoming.forEach { entry ->
+                    StatusCard {
+                        Text(entry.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(entry.relationship.sender, color = mutedText, fontSize = 11.sp)
+                        Row {
+                            NeonTextButton("ACCEPT", compact = true) { friendsRepository.accept(entry.relationship) }
+                            NeonTextButton("DECLINE", compact = true) { friendsRepository.remove(entry.relationship) }
+                            NeonTextButton("BLOCK", compact = true) { blockTarget = entry.relationship.sender }
+                        }
+                    }
+                }
+                if (outgoing.isNotEmpty()) Text("SENT REQUESTS", color = neonGreen, fontWeight = FontWeight.Bold)
+                outgoing.forEach { entry ->
+                    StatusCard {
+                        Text(entry.displayName, color = Color.White)
+                        NeonTextButton("CANCEL REQUEST", compact = true) { friendsRepository.remove(entry.relationship) }
+                    }
+                }
+                Text("MY FRIENDS (${accepted.size})", color = neonGreen, fontWeight = FontWeight.Bold)
+                if (accepted.isEmpty()) Text("Add a friend using their Friend ID to play together.", color = mutedText)
+                accepted.forEach { entry ->
+                    StatusCard {
+                        Text(entry.displayName, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(if (entry.online) "● ONLINE" else "○ OFFLINE / UNKNOWN", color = if (entry.online) neonGreen else mutedText, fontSize = 12.sp)
+                        Row {
+                            NeonTextButton("REMOVE", compact = true) { removeTarget = entry.relationship }
+                            NeonTextButton("BLOCK", compact = true) { blockTarget = entry.relationship.other(friendState.id) }
+                        }
+                    }
+                }
+                if (friendState.blocked.isNotEmpty()) {
+                    Text("BLOCKED PLAYERS", color = neonGreen, fontWeight = FontWeight.Bold)
+                    friendState.blocked.sorted().forEach { id ->
+                        StatusCard { Text(id, color = mutedText, fontSize = 12.sp); NeonTextButton("UNBLOCK", compact = true) { friendsRepository.unblock(id) } }
+                    }
+                }
+                Text("Friend IDs are tied to this app installation. Keep your app data to keep your friends. Invites expire after two minutes.", color = mutedText, fontSize = 12.sp)
+            }
+            if (friendState.status.isNotBlank()) Text(friendState.status, color = neonGreen, fontSize = 13.sp)
+        }
+        blockTarget?.let { target ->
+            AlertDialog(onDismissRequest = { blockTarget = null }, title = { Text("Block player?") },
+                text = { Text("They will be unable to send you new friend requests or game invites.") },
+                confirmButton = { TextButton(onClick = { friendsRepository.block(target); blockTarget = null }) { Text("Block") } },
+                dismissButton = { TextButton(onClick = { blockTarget = null }) { Text("Cancel") } })
+        }
+        removeTarget?.let { edge ->
+            AlertDialog(onDismissRequest = { removeTarget = null }, title = { Text("Remove friend?") },
+                confirmButton = { TextButton(onClick = { friendsRepository.remove(edge); removeTarget = null }) { Text("Remove") } },
+                dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } })
+        }
+    }
+
+    @Composable private fun FriendInviteDialog() {
+        LaunchedEffect(Unit) { friendsRepository.start(localDisplayName) }
+        AlertDialog(onDismissRequest = { friendInvitePicker = false }, title = { Text("Invite friends") },
+            text = {
+                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (friendState.id.isEmpty()) {
+                        Text(if (friendState.loading) "Connecting friends…" else "Friends are unavailable. You can still share your room code.")
+                        if (!friendState.loading) TextButton(onClick = { friendsRepository.start(localDisplayName) }) { Text("Retry") }
+                    } else {
+                        val accepted = friendState.entries.filter { it.relationship.status == "accepted" }
+                        if (accepted.isEmpty()) Text("Add friends from the Friends tab first.")
+                        accepted.forEach { entry ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(entry.displayName, fontWeight = FontWeight.Bold)
+                                    Text(if (entry.online) "Online" else "Offline / unknown", fontSize = 12.sp)
+                                }
+                                TextButton(onClick = { friendsRepository.invite(entry.relationship.other(friendState.id), hostRoomCode) }) { Text("Invite") }
+                            }
+                        }
+                    }
+                    if (friendState.status.isNotBlank()) Text(friendState.status, fontSize = 12.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { friendInvitePicker = false }) { Text("Close") } })
     }
 
     @Composable private fun ProfileSummary(onClick: () -> Unit) {
@@ -608,6 +789,7 @@ class MainActivity : ComponentActivity() {
             )
             NeonButton("SAVE NAME") {
                 localDisplayName = profileStore.saveDisplayName(draftName)
+                friendsRepository.updateName(localDisplayName)
                 draftName = localDisplayName
                 profileStatus = "Name saved"
             }
@@ -663,7 +845,10 @@ class MainActivity : ComponentActivity() {
         StatusCard {
             Text("ROOM CODE", color = mutedText, fontSize = 12.sp, letterSpacing = 2.sp)
             Text(hostRoomCode.ifEmpty { "— — — — — —" }, color = neonGreen, fontWeight = FontWeight.Black, fontSize = 38.sp, letterSpacing = 6.sp)
-            if (hostRoomCode.isNotEmpty()) NeonTextButton("COPY CODE", compact = true) { copyRoomCode() }
+            if (hostRoomCode.isNotEmpty()) {
+                NeonTextButton("COPY CODE", compact = true) { copyRoomCode() }
+                NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
+            }
             Text(friendlyStatus(hostStatus.ifEmpty { "Ready to start" }), color = Color.White, textAlign = TextAlign.Center)
         }
         NeonButton(if (sessionStarting) "STARTING…" else "START HOST", enabled = !sessionStarting, onClick = onStart)
@@ -700,7 +885,7 @@ class MainActivity : ComponentActivity() {
                 else -> "CONNECTION FAILED"
             },
             friendlyStatus(clientStatus),
-            onRetry = onConnect,
+            onRetry = { if (lastJoinRoomCode.isNotEmpty() && code.isBlank()) startJoin(lastJoinRoomCode) else onConnect() },
             onBack = onBack
         )
     }
@@ -718,11 +903,19 @@ class MainActivity : ComponentActivity() {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
-                    SurfaceViewRenderer(context).apply {
+                    val renderGeneration = sessionGeneration
+                    // Observe arrival on the existing renderer sink. No second VideoSink,
+                    // additional decoding, frame allocations or queueing.
+                    object : SurfaceViewRenderer(context) {
+                        override fun onFrame(frame: VideoFrame) {
+                            if (renderGeneration == sessionGeneration) lastRendererFrameMs = android.os.SystemClock.elapsedRealtime()
+                            super.onFrame(frame)
+                        }
+                    }.apply renderView@{
                         releasedRenderers.remove(this)
                         setZOrderMediaOverlay(false); setZOrderOnTop(false)
                         init(clientRtc.eglContext(), object : RendererCommon.RendererEvents {
-                            override fun onFirstFrameRendered() { Log.d(TAG, "FIRST REMOTE FRAME RENDERED"); runOnUiThread { clientStatus = "Connected - video playing" } }
+                            override fun onFirstFrameRendered() { Log.d(TAG, "FIRST REMOTE FRAME RENDERED"); runOnUiThread { if (renderer === this@renderView) { firstRemoteFrameRendered = true; clientStatus = "Connected - video playing" } } }
                             override fun onFrameResolutionChanged(width: Int, height: Int, rotation: Int) {
                                 Log.d(TAG, "Remote video frame size: ${width}x$height rotation=$rotation")
                                 runOnUiThread {
@@ -740,7 +933,7 @@ class MainActivity : ComponentActivity() {
                 update = { view -> remoteTrack?.let { if (renderer !== view || rendererTrack !== it) attachTrack(view, it) } },
                 onRelease = { view -> releaseRenderer(view, "AndroidView onRelease") }
             )
-            if (remoteTrack == null) Text(clientStatus, modifier = Modifier.align(Alignment.Center))
+            if (remoteTrack == null || joinSessionState == JoinSessionState.Reconnecting) Text(clientStatus, color = Color.White, modifier = Modifier.align(Alignment.Center).background(Color(0xCC111411)).padding(10.dp))
         }
     }
 
@@ -824,6 +1017,8 @@ class MainActivity : ComponentActivity() {
                 CompactSessionButton("AUDIO") { sessionMenuOpen = false; sessionGameAudioOpen = true }
                 CompactSessionButton("SETTINGS") { sessionMenuOpen = false; sessionSettingsOpen = true }
             }
+            if (mode == "host" && hostRoomCode.isNotEmpty()) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
+            if (mode == "client") SessionActionButton("RECOVER VIDEO", filled = false) { recoverJoin("Manual video recovery", automatic = false) }
             SessionActionButton("DISCONNECT", destructive = true) { disconnectSession() }
         }
     }
@@ -874,18 +1069,18 @@ class MainActivity : ComponentActivity() {
     @Composable private fun ConnectionQualityBadge() {
         var now by remember { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
         LaunchedEffect(Unit) { while (true) { delay(1_000L); now = android.os.SystemClock.elapsedRealtime() } }
-        val quality = ConnectionIndicatorPolicy.quality(betaDiagnostics, now)
+        val quality = if (mode == "client" && joinSessionState == JoinSessionState.Reconnecting) "RECOVERING" else ConnectionIndicatorPolicy.quality(betaDiagnostics, now)
         val color = when (quality) {
             "POOR" -> Color(0xFFFF6B6B)
-            "FAIR" -> Color(0xFFFFC857)
-            "OFFLINE", "CONNECTING", "MEASURING" -> mutedText
+            "FAIR", "RECOVERING" -> Color(0xFFFFC857)
+            "OFFLINE", "CONNECTING", "MEASURING", "STATS UNAVAILABLE" -> mutedText
             else -> neonGreen
         }
         Column(Modifier.widthIn(max = 260.dp).background(Color(0xCC111411), RoundedCornerShape(12.dp))
             .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
             .clickable { sessionStatsOpen = true }
             .padding(horizontal = 10.dp, vertical = 7.dp)) {
-            val ping = if (quality in setOf("OFFLINE", "CONNECTING", "MEASURING")) "" else betaDiagnostics.rttMs?.let { " · ${it.toInt()} ms" }.orEmpty()
+            val ping = if (quality in setOf("OFFLINE", "CONNECTING", "MEASURING", "STATS UNAVAILABLE", "RECOVERING")) "" else betaDiagnostics.rttMs?.let { " · ${it.toInt()} ms" }.orEmpty()
             Text("● ${if (mode == "host") "P2 · " else ""}$quality$ping", color = color, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             Text(ConnectionIndicatorPolicy.video(betaDiagnostics, mode != "host", now), color = Color.White, fontSize = 10.sp)
         }
@@ -1087,7 +1282,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun NeonTextButton(label: String, compact: Boolean = false, onClick: () -> Unit) { val view = LocalView.current; TextButton(onClick = { uiFeedback(view); onClick() }, modifier = if (compact) Modifier else Modifier.fillMaxWidth()) { Text(label, color = neonGreen, fontWeight = FontWeight.Bold, fontSize = if (compact) 11.sp else 13.sp) } }
 
-    @Composable private fun NavButton(label: String, selected: Boolean, onClick: () -> Unit) { val view = LocalView.current; Text(label, color = if (selected) neonGreen else mutedText, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clickable { uiFeedback(view); onClick() }.padding(14.dp)) }
+    @Composable private fun NavButton(label: String, selected: Boolean, onClick: () -> Unit) { val view = LocalView.current; Text(label, color = if (selected) neonGreen else mutedText, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clickable { uiFeedback(view); onClick() }.padding(horizontal = 8.dp, vertical = 14.dp)) }
 
     @Composable private fun StatusCard(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().background(panelBlack, RoundedCornerShape(14.dp)).border(1.dp, Color(0xFF244324), RoundedCornerShape(14.dp)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
 
@@ -1162,6 +1357,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         menuMusicController.onForeground()
+        friendsRepository.setActive(true)
         syncMenuMusic()
         window.decorView.post {
             enableImmersiveMode()
@@ -1592,14 +1788,17 @@ class MainActivity : ComponentActivity() {
     private fun hostSlotOwner(slot: Int, generation: Long) = "host-P$slot-$generation"
     private fun joinSlotOwner(assignment: RemoteSlotAssignment, generation: Long) = "join-P${assignment.playerSlot}-${assignment.joinerId}-$generation"
 
-    private fun startJoin(code: String) {
+    private fun startJoin(code: String, recovery: Boolean = false, oldSlot: Int? = null, oldOffer: String? = null) {
         if (code.length != 6) { clientStatus = "Enter a 6-digit room code"; return }
         if (sessionStarting) return
         cleanupSession(deleteHostRoom = true)
         val generation = beginSessionGeneration("join")
         activeSessionId = code
+        lastJoinRoomCode = code
+        if (!recovery) automaticRejoinUsed = false
         sessionStarting = true
-        transitionJoinState(JoinSessionState.LookingForRoom, "join button pressed", "Looking for room...")
+        transitionJoinState(JoinSessionState.LookingForRoom, "join button pressed", if (recovery) "Recovering - looking for host..." else "Looking for room...")
+        mainHandler.postDelayed(disconnectGraceRunnable, VideoRecoveryPolicy.JOIN_TIMEOUT_MS)
         val joinerId = java.util.UUID.randomUUID().toString()
         firebase.claimRemoteSlot(code, joinerId, localParticipantMetadata(), { assignment ->
             if (!isCurrentSession(generation, code)) {
@@ -1611,6 +1810,10 @@ class MainActivity : ComponentActivity() {
             transitionJoinState(JoinSessionState.Negotiating, "P${assignment.playerSlot} assigned", "Player ${assignment.playerSlot} assigned - waiting for host...")
             firebase.listenForOffer(code, assignment.playerSlot, joinSlotOwner(assignment, generation), { offer ->
                 if (isCurrentSession(generation, code) && remoteSlotAssignment == assignment) {
+                    // A released slot may still contain the old SDP while the host
+                    // rebuilds it. Never apply that offer to a brand-new peer.
+                    if (recovery && assignment.playerSlot == oldSlot && offer == oldOffer) return@listenForOffer
+                    lastJoinOffer = offer
                     if (clientRtc.hasPeerConnection()) applyJoinRestartOffer(code, offer, assignment, generation)
                     else prepareJoinPeer(code, offer, assignment, generation)
                 }
@@ -1635,7 +1838,16 @@ class MainActivity : ComponentActivity() {
             }
             Log.d(TAG, "P$slot client DataChannel $label $state")
         } }
-        clientRtc.onDiagnostics = { update -> runOnUiThread { if (isCurrentSession(generation, code)) betaDiagnostics = mergeControllerDiagnostics(update) else staleSessionCallback("stats diagnostics", generation) } }
+        clientRtc.onDiagnostics = { update -> runOnUiThread {
+            if (!isCurrentSession(generation, code)) { staleSessionCallback("stats diagnostics", generation); return@runOnUiThread }
+            betaDiagnostics = mergeControllerDiagnostics(update)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val activeInput = lastMeaningfulInputMs > 0L && now - lastMeaningfulInputMs <= 8_000L
+            if (joinSessionState == JoinSessionState.Connected &&
+                videoRecovery.observe(update, activeInput)) {
+                recoverJoin("Video stopped decoding", automatic = true)
+            }
+        } }
         clientRtc.onRemoteVideoTrack = { track -> Log.d(TAG, "Remote video track stored for renderer"); runOnUiThread {
             if (!isCurrentSession(generation, code) || mode != "client") { staleSessionCallback("remote video track", generation); return@runOnUiThread }
             remoteTrack = track
@@ -1651,25 +1863,27 @@ class MainActivity : ComponentActivity() {
                     transitionJoinState(JoinSessionState.Connected, "PeerConnection CONNECTED", if (remoteTrack == null) "Connected - waiting for video..." else "Connected - video playing")
                     uiFeedback(window.decorView, success = true)
                     mainHandler.postDelayed({
-                        if (joinSessionState.showsActiveSession && remoteTrack == null) {
-                            clientStatus = "Connected, but no video track received"
-                            Log.e(TAG, "VIDEO TRACK UNAVAILABLE: connected for 10 seconds without a remote video track")
+                        if (isCurrentSession(generation, code) && joinSessionState == JoinSessionState.Connected && !firstRemoteFrameRendered) {
+                            recoverJoin("No first video frame received", automatic = true)
                         }
-                    }, 10_000L)
+                    }, 15_000L)
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> {
                     Log.w(TAG, "CONTROLLER_CAPTURE_PRESERVED: transient disconnect; DataChannel state gates sends during in-place recovery")
-                    transitionJoinState(JoinSessionState.Reconnecting, "PeerConnection DISCONNECTED", "Connection interrupted - recovering...")
-                    mainHandler.removeCallbacks(disconnectGraceRunnable)
-                    mainHandler.postDelayed(disconnectGraceRunnable, NetworkRecoveryPolicy.FAILED_SESSION_GRACE_MS)
+                    if (joinSessionState == JoinSessionState.Connected) {
+                        transitionJoinState(JoinSessionState.Reconnecting, "PeerConnection DISCONNECTED", "Connection interrupted - recovering...")
+                        mainHandler.removeCallbacks(disconnectGraceRunnable)
+                        mainHandler.postDelayed(disconnectGraceRunnable, NetworkRecoveryPolicy.FAILED_SESSION_GRACE_MS)
+                    }
                     Log.w(TAG, "CONNECTION INTERRUPTED: preserving renderer for ${NetworkRecoveryPolicy.FAILED_SESSION_GRACE_MS}-ms automatic WebRTC recovery window")
                 }
                 PeerConnection.PeerConnectionState.FAILED -> {
                     sendNeutralReset("PeerConnection FAILED")
-                    if (joinSessionState.showsActiveSession) transitionJoinState(JoinSessionState.Reconnecting, "PeerConnection FAILED", if (activeNetworkState.available) "Connection lost — retrying" else "No internet connection")
-                    else clientStatus = if (activeNetworkState.available) "Connection attempt failed - retrying..." else "No internet connection"
-                    mainHandler.removeCallbacks(disconnectGraceRunnable)
-                    mainHandler.postDelayed(disconnectGraceRunnable, NetworkRecoveryPolicy.FAILED_SESSION_GRACE_MS)
+                    if (joinSessionState == JoinSessionState.Connected) {
+                        transitionJoinState(JoinSessionState.Reconnecting, "PeerConnection FAILED", if (activeNetworkState.available) "Connection lost — retrying" else "No internet connection")
+                        mainHandler.removeCallbacks(disconnectGraceRunnable)
+                        mainHandler.postDelayed(disconnectGraceRunnable, NetworkRecoveryPolicy.FAILED_SESSION_GRACE_MS)
+                    } else if (!joinSessionState.showsActiveSession) clientStatus = if (activeNetworkState.available) "Connection attempt failed - retrying..." else "No internet connection"
                 }
                 PeerConnection.PeerConnectionState.CLOSED -> {
                     sendNeutralReset("PeerConnection $state")
@@ -1691,9 +1905,10 @@ class MainActivity : ComponentActivity() {
                 transitionJoinState(JoinSessionState.Negotiating, "remote offer set", "Offer found; creating answer...")
                 clientRtc.createAnswer({ answer ->
                     Log.d(TAG, "Answer created")
-                    firebase.saveAnswer(code, slot, answer, { transitionJoinState(JoinSessionState.Connecting, "P$slot local answer stored", "WebRTC answer sent - connecting as Player $slot...") }, { transitionJoinFailure("Answer save failed: $it") })
-                }, { transitionJoinFailure("Answer error: $it") })
-            }, { transitionJoinFailure("Offer error: $it") })
+                    if (!isCurrentSession(generation, code)) return@createAnswer
+                    firebase.saveAnswer(code, slot, answer, { if (isCurrentSession(generation, code)) transitionJoinState(JoinSessionState.Connecting, "P$slot local answer stored", "WebRTC answer sent - connecting as Player $slot...") }, { if (isCurrentSession(generation, code)) transitionJoinFailure("Answer save failed: $it") })
+                }, { if (isCurrentSession(generation, code)) transitionJoinFailure("Answer error: $it") })
+            }, { if (isCurrentSession(generation, code)) transitionJoinFailure("Offer error: $it") })
         }, onError = { if (isCurrentSession(generation, code)) transitionJoinFailure("PeerConnection error: $it") else staleSessionCallback("PeerConnection error", generation) })
     }
 
@@ -1702,11 +1917,20 @@ class MainActivity : ComponentActivity() {
         Log.w(TAG, "ICE_RESTART_OFFER_RECEIVED: player=${assignment.playerSlot}")
         if (joinSessionState == JoinSessionState.Connected) {
             transitionJoinState(JoinSessionState.Reconnecting, "ICE restart offer received", "Connection lost — retrying")
+            mainHandler.removeCallbacks(disconnectGraceRunnable)
+            mainHandler.postDelayed(disconnectGraceRunnable, NetworkRecoveryPolicy.FAILED_SESSION_GRACE_MS)
         }
         clientRtc.setRemoteOffer(offer, {
             clientRtc.createAnswer({ answer ->
                 firebase.saveAnswer(code, assignment.playerSlot, answer, {
                     Log.w(TAG, "ICE_RESTART_ANSWER_PUBLISHED: player=${assignment.playerSlot}")
+                    runOnUiThread {
+                        if (isCurrentSession(generation, code) && clientPeerState == PeerConnection.PeerConnectionState.CONNECTED &&
+                            joinSessionState == JoinSessionState.Reconnecting) {
+                            mainHandler.removeCallbacks(disconnectGraceRunnable)
+                            transitionJoinState(JoinSessionState.Connected, "restart answer on connected transport", "Connected - checking video")
+                        }
+                    }
                 }, { error -> Log.e(TAG, "ICE_RESTART_SIGNALING_FAILED: side=joiner category=answer-save error=$error") })
             }, { error -> Log.e(TAG, "ICE_RESTART_FAILED: side=joiner category=answer-create error=$error") })
         }, { error -> Log.e(TAG, "ICE_RESTART_FAILED: side=joiner category=remote-offer error=$error") })
@@ -1738,17 +1962,8 @@ class MainActivity : ComponentActivity() {
 
     private fun transitionJoinFailure(message: String) {
         if (Looper.myLooper() != Looper.getMainLooper()) { runOnUiThread { transitionJoinFailure(message) }; return }
-        sessionStarting = false
         if (joinSessionState.showsActiveSession) Log.w(TAG, "JOIN_SESSION_STATE: late signaling failure ignored after connection: $message")
-        else {
-            remoteSlotAssignment?.let { assignment ->
-                firebase.stopListening(joinSlotOwner(assignment, sessionGeneration))
-                firebase.releaseRemoteSlot(activeSessionId, assignment)
-            }
-            remoteSlotAssignment = null
-            clientRtc.close()
-            transitionJoinState(JoinSessionState.Failed, "signaling failure", message)
-        }
+        else failJoinAndRelease(message)
     }
 
     private fun connectionText(state: PeerConnection.PeerConnectionState) = when (state) {
@@ -2293,6 +2508,12 @@ class MainActivity : ComponentActivity() {
 
     private fun cleanupSession(deleteHostRoom: Boolean) {
         sessionGeneration++
+        videoRecovery.reset()
+        friendInvitePicker = false
+        lastMeaningfulInputMs = 0L
+        lastJoinOffer = null
+        firstRemoteFrameRendered = false
+        lastRendererFrameMs = 0L
         controllerHealthRunning = false
         mainHandler.removeCallbacks(controllerHealthRunnable)
         Log.d(TAG, "CONTROLLER_CLEANUP_TRIGGERED: reason=session cleanup deleteHostRoom=$deleteHostRoom session=$activeSessionId")
@@ -2377,6 +2598,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendKey(keyCode: Int, action: String, event: KeyEvent) {
+        lastMeaningfulInputMs = android.os.SystemClock.elapsedRealtime()
         val slot = remoteSlotAssignment?.playerSlot ?: return
         analogHeartbeat.ensureStarted(neutralAnalogAxes)
         val captureDelayMs = (android.os.SystemClock.uptimeMillis() - event.eventTime).coerceAtLeast(0L)
@@ -2440,6 +2662,7 @@ class MainActivity : ComponentActivity() {
             if (dpadDuplicateDrops % 120L == 1L) Log.d(TAG, "DPAD_DUPLICATE_DROPPED: side=joiner source=$source state=${next.label} total=$dpadDuplicateDrops")
             return
         }
+        lastMeaningfulInputMs = android.os.SystemClock.elapsedRealtime()
         val captureMs = (android.os.SystemClock.uptimeMillis() - eventTime).coerceAtLeast(0L)
         analogHeartbeat.ensureStarted(neutralAnalogAxes)
         val sentAt = android.os.SystemClock.elapsedRealtime()
@@ -2529,6 +2752,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendAnalogUpdate(values: FloatArray, eventTimeMs: Long, heartbeat: Boolean = false) {
+        if (!heartbeat && values.any { kotlin.math.abs(it) > 0.15f }) lastMeaningfulInputMs = android.os.SystemClock.elapsedRealtime()
         if (!clientControlActive) { analogHeartbeat.stop(); return }
         val slot = remoteSlotAssignment?.playerSlot ?: run { analogHeartbeat.stop(); return }
         val now = android.os.SystemClock.uptimeMillis()
@@ -2583,6 +2807,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (::networkMonitor.isInitialized) networkMonitor.stop()
+        friendsRepository.close()
         cleanupSession(deleteHostRoom = true)
         hostRtc.release(); clientRtc.release()
         menuMusicController.release()
