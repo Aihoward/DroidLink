@@ -45,7 +45,7 @@ class WebRtcManager(private val context: Context) {
     private var audioDeviceModule: org.webrtc.audio.JavaAudioDeviceModule? = null
     private var factory: PeerConnectionFactory? = null
     private var ownsFactory = true
-    private var peer: PeerConnection? = null
+    @Volatile private var peer: PeerConnection? = null
     private var dataChannel: DataChannel? = null
     private var axisDataChannel: DataChannel? = null
     private var ownsControllerChannels = false
@@ -78,7 +78,7 @@ class WebRtcManager(private val context: Context) {
     private var localAudioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
     private var statsThread: HandlerThread? = null
-    private var statsHandler: Handler? = null
+    @Volatile private var statsHandler: Handler? = null
     private var lastStatsTimestampMs = 0L
     private var lastBytesSent = 0L
     private var lastBytesReceived = 0L
@@ -258,7 +258,7 @@ class WebRtcManager(private val context: Context) {
         }
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) {
             Log.d(TAG, "PeerConnection state: $state")
-            state?.let { updateDiagnostics { copy(connectionState = it.name) }; onConnectionStateChanged?.invoke(it) }
+            state?.let { updateDiagnostics { copy(connectionState = it.name, connectionStateChangedAtMs = android.os.SystemClock.elapsedRealtime()) }; onConnectionStateChanged?.invoke(it) }
         }
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             Log.d(TAG, "ICE connection state: $state")
@@ -376,32 +376,47 @@ class WebRtcManager(private val context: Context) {
     private fun startStatsCollector() {
         if (statsThread != null) return
         statsThread = HandlerThread("DroidLinkStats").also { it.start() }
-        statsHandler = Handler(statsThread!!.looper)
-        statsHandler?.postDelayed(statsRunnable, 5_000L)
-    }
-
-    private val statsRunnable = object : Runnable {
-        override fun run() {
-            val current = peer ?: return
-            val started = android.os.SystemClock.elapsedRealtimeNanos()
+        val handler = Handler(statsThread!!.looper)
+        statsHandler = handler
+        // Only one tracked stats request at a time. A missing callback or a malformed
+        // report must never permanently disable measurement or queue more work.
+        val current = peer ?: return
+        var sequence = 0L
+        fun collect() {
+            if (statsHandler !== handler || peer !== current || closed) return
+            val request = ++sequence
+            val started = android.os.SystemClock.elapsedRealtime()
+            val timeout = Runnable {
+                if (sequence == request && statsHandler === handler) {
+                    sequence++
+                    Log.w(TAG, "WEBRTC_STATS_TIMEOUT: retrying")
+                    handler.postDelayed({ collect() }, 1_000L)
+                }
+            }
+            handler.postDelayed(timeout, 4_000L)
             try {
                 current.getStats { report ->
-                    try {
-                        val collectionMs = (android.os.SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
-                        Log.d(TAG, "WEBRTC_STATS_COLLECTION_MS: $collectionMs")
-                        logStats(report)
-                    } catch (error: Exception) {
-                        Log.e(TAG, "OPTIONAL_STATS_DISABLED: WebRTC stats processing failed; media session continues", error)
-                        statsHandler?.removeCallbacksAndMessages(null)
+                    handler.post {
+                        if (statsHandler !== handler || peer !== current || closed || sequence != request) return@post
+                        handler.removeCallbacks(timeout)
+                        sequence++
+                        try {
+                            logStats(report)
+                        } catch (error: Exception) {
+                            Log.w(TAG, "WEBRTC_STATS_FAILED: retrying without interrupting media", error)
+                        }
+                        handler.postDelayed({ collect() }, (5_000L -
+                            (android.os.SystemClock.elapsedRealtime() - started)).coerceAtLeast(1_000L))
                     }
                 }
             } catch (error: Exception) {
-                Log.e(TAG, "OPTIONAL_STATS_DISABLED: WebRTC getStats failed; media session continues", error)
-                statsHandler?.removeCallbacksAndMessages(null)
-                return
+                handler.removeCallbacks(timeout)
+                sequence++
+                Log.w(TAG, "WEBRTC_GET_STATS_FAILED: retrying", error)
+                handler.postDelayed({ collect() }, 2_000L)
             }
-            statsHandler?.postDelayed(this, 5_000L)
         }
+        handler.postDelayed({ collect() }, 1_000L)
     }
 
     private fun logStats(report: RTCStatsReport) {
@@ -418,11 +433,11 @@ class WebRtcManager(private val context: Context) {
         var encodedWidth: Int? = null; var encodedHeight: Int? = null; var decodedWidth: Int? = null; var decodedHeight: Int? = null
         var qualityLimitationReason: String? = null; var reportedTargetBitrateBps: Long? = null
         var keyFramesEncoded = 0L; var keyFramesDecoded = 0L; var nackCount = 0L; var pliCount = 0L; var firCount = 0L
-        var hasOutboundVideo = false; var hasInboundVideo = false; var hasFramesRenderedStat = false
+        var hasOutboundVideo = false; var hasInboundVideo = false; var hasFramesRenderedStat = false; var hasDecodedFrameCounter = false
         var inboundPacketsLost = 0L; var remoteInboundPacketsLost = 0L
         var inboundJitterMs: Double? = null; var remoteInboundJitterMs: Double? = null
         var selectedPair: RTCStats? = null
-        val selectedPairId = report.statsMap.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId")?.toString()
+        val selectedPairId = report.statsMap.values.firstNotNullOfOrNull { if (it.type == "transport") it.members["selectedCandidatePairId"]?.toString() else null }
         report.statsMap.values.forEach { stat ->
             val m = stat.members
             val kind = (m["kind"] ?: m["mediaType"])?.toString()
@@ -448,6 +463,7 @@ class WebRtcManager(private val context: Context) {
                     bytesReceived += number(m["bytesReceived"])
                     packetsReceived += number(m["packetsReceived"])
                     framesReceived += number(m["framesReceived"])
+                    hasDecodedFrameCounter = hasDecodedFrameCounter || m["framesDecoded"] is Number
                     framesDecoded += number(m["framesDecoded"])
                     if (m["framesRendered"] is Number) { hasFramesRenderedStat = true; framesRendered += number(m["framesRendered"]) }
                     framesDropped += number(m["framesDropped"])
@@ -489,7 +505,7 @@ class WebRtcManager(private val context: Context) {
         }
         packetsLost = if (hasInboundVideo) inboundPacketsLost else remoteInboundPacketsLost
         jitterMs = if (hasInboundVideo) inboundJitterMs else remoteInboundJitterMs
-        selectedPair?.members?.let { selectedMembers ->
+        (selectedPair ?: selectedPairId?.let(report.statsMap::get))?.members?.let { selectedMembers ->
             availableSendBps = (selectedMembers["availableOutgoingBitrate"] as? Number)?.toDouble()
             rttMs = rttMs ?: (selectedMembers["currentRoundTripTime"] as? Number)?.toDouble()?.times(1_000.0)
         }
@@ -571,7 +587,7 @@ class WebRtcManager(private val context: Context) {
         val decoderLimited = VideoStatsPolicy.decoderLimited(receivedFps, decodedFps, decodeTimeMs, droppedFramesDelta)
         val outboundTarget = when (adaptiveProfile) {
             "Sharper Video" -> VideoQualityPolicy.sharperTarget(baseCaptureFps, adaptationLevel)
-            "Auto" -> VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
+            "Auto", "Balanced" -> VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
             "Low Latency" -> VideoQualityPolicy.lowLatencyTarget(baseCaptureFps, adaptationLevel)
             else -> VideoAdaptationTarget(configuredVideoMaxBitrateBps, baseCaptureFps, 1.0, 6_000_000.0)
         }
@@ -603,7 +619,7 @@ class WebRtcManager(private val context: Context) {
         if (codec != "unknown") Log.d(TAG, "SELECTED VIDEO CODEC: $codec encoder=${encoderImplementation ?: "unknown"} decoder=${decoderImplementation ?: "unknown"}")
         Log.d(TAG, "VIDEO_ENCODER_IMPLEMENTATION: ${encoderImplementation ?: "unknown"} type=${codecImplementationType(encoderImplementation)}")
         Log.d(TAG, "VIDEO_DECODER_IMPLEMENTATION: ${decoderImplementation ?: "unknown"} type=${codecImplementationType(decoderImplementation)}")
-        if (hasOutboundVideo) adaptVideoIfNeeded(now, encodedFps, encodeTimeMs, qualityLimitationReason, rttMs, jitterMs, recentLossPercent = recentPacketLossPercent, availableSendBps = availableSendBps)
+        if (hasOutboundVideo) runCatching { adaptVideoIfNeeded(now, encodedFps, encodeTimeMs, qualityLimitationReason, rttMs, jitterMs, recentLossPercent = recentPacketLossPercent, availableSendBps = availableSendBps) }.onFailure { Log.w(TAG, "VIDEO_ADAPTATION_FAILED", it) }
         val bitrate = if (hasInboundVideo) receiveBitrate else sendBitrate
         val encodedResolution = if (encodedWidth != null && encodedHeight != null) "${encodedWidth}×${encodedHeight}" else null
         val decodedResolution = if (decodedWidth != null && decodedHeight != null) "${decodedWidth}×${decodedHeight}" else null
@@ -628,6 +644,7 @@ class WebRtcManager(private val context: Context) {
                 framesEncoded = framesEncoded,
                 framesReceived = framesReceived,
                 framesDecoded = framesDecoded,
+                hasDecodedFrameCounter = hasDecodedFrameCounter,
                 framesRendered = framesRendered.takeIf { hasFramesRenderedStat },
                 packetsReceived = packetsReceived,
                 framesDropped = framesDropped,
@@ -963,9 +980,9 @@ class WebRtcManager(private val context: Context) {
     }
 
     private fun configureVideoSender(sender: RtpSender, profile: String, fps: Int) {
-        val lowLatency = profile == "Low Latency"
-        val startBitrate = when (profile) { "Low Latency" -> 2_500_000; "Sharper Video" -> 10_000_000; else -> 6_000_000 }
-        val maxBitrate = when (profile) { "Low Latency" -> 3_500_000; "Sharper Video" -> 18_000_000; else -> 12_000_000 }
+        val lowLatency = profile != "Sharper Video"
+        val startBitrate = when (profile) { "Low Latency" -> 2_500_000; "Sharper Video" -> 10_000_000; else -> 3_500_000 }
+        val maxBitrate = when (profile) { "Low Latency" -> 3_500_000; "Sharper Video" -> 18_000_000; else -> VideoQualityPolicy.autoTarget(fps, 0).maxBitrateBps }
         val degradationPreference = if (lowLatency) {
             RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
         } else {
@@ -1006,7 +1023,7 @@ class WebRtcManager(private val context: Context) {
         recentLossPercent: Double?,
         availableSendBps: Double?
     ) {
-        if (adaptiveProfile == "Auto" || adaptiveProfile == "Sharper Video") {
+        if (adaptiveProfile in setOf("Auto", "Balanced", "Sharper Video")) {
             val sharper = adaptiveProfile == "Sharper Video"
             val target = if (sharper) VideoQualityPolicy.sharperTarget(baseCaptureFps, adaptationLevel) else VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
             val pressure = VideoQualityPolicy.senderPressure(
@@ -1059,40 +1076,34 @@ class WebRtcManager(private val context: Context) {
 
     private fun applyVideoAdaptation(level: Int, now: Long, reason: String) {
         val sender = videoSender ?: return
-        val maxLevel = if (adaptiveProfile in setOf("Auto", "Sharper Video")) VideoQualityPolicy.MAX_AUTO_LEVEL else 3
-        adaptationLevel = level.coerceIn(0, maxLevel); lastAdaptationMs = now
-        resetVideoAdaptationEvidence()
+        val maxLevel = if (adaptiveProfile in setOf("Auto", "Balanced", "Sharper Video")) VideoQualityPolicy.MAX_AUTO_LEVEL else 3
+        val nextLevel = level.coerceIn(0, maxLevel)
         val target = when (adaptiveProfile) {
-            "Sharper Video" -> VideoQualityPolicy.sharperTarget(baseCaptureFps, adaptationLevel)
-            "Auto" -> VideoQualityPolicy.autoTarget(baseCaptureFps, adaptationLevel)
-            else -> VideoQualityPolicy.lowLatencyTarget(baseCaptureFps, adaptationLevel)
+            "Sharper Video" -> VideoQualityPolicy.sharperTarget(baseCaptureFps, nextLevel)
+            "Auto", "Balanced" -> VideoQualityPolicy.autoTarget(baseCaptureFps, nextLevel)
+            else -> VideoQualityPolicy.lowLatencyTarget(baseCaptureFps, nextLevel)
         }
-        val degradationPreference = if (adaptiveProfile == "Low Latency") {
+        val degradationPreference = if (adaptiveProfile != "Sharper Video") {
             RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
         } else {
             RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         }
         val parameters = sender.parameters
         parameters.degradationPreference = degradationPreference
-        // When this manager owns the source, adapt before encoding so obsolete frames are
-        // discarded by WebRTC's VideoSource adapter instead of reaching MediaCodec. Managers
-        // that attach shared host media do not own the source and retain the sender-side scale.
-        val adaptBeforeEncoder = screenSource != null
+        // Capture is shared by every player. Adapt the individual sender, never
+        // resize the shared capture source when only one remote network is weak.
         parameters.encodings.forEach {
             it.maxBitrateBps = target.maxBitrateBps
             it.maxFramerate = target.maxFps
-            it.scaleResolutionDownBy = if (adaptBeforeEncoder) 1.0 else target.scaleResolutionDownBy
+            it.scaleResolutionDownBy = target.scaleResolutionDownBy
         }
-        val set = sender.setParameters(parameters)
-        val width = ((baseCaptureWidth / target.scaleResolutionDownBy).toInt() / 2 * 2).coerceAtLeast(320)
-        val height = ((baseCaptureHeight / target.scaleResolutionDownBy).toInt() / 2 * 2).coerceAtLeast(240)
-        if (adaptBeforeEncoder) {
-            // adaptOutputFormat is non-buffering: it rate-limits and scales the capture stream
-            // before the encoder, preserving the newest eligible frame under overload. Avoid
-            // changeCaptureFormat here because resizing MediaProjection's VirtualDisplay can
-            // briefly interrupt an otherwise healthy session.
-            screenSource?.adaptOutputFormat(width, height, target.maxFps)
+        lastAdaptationMs = now
+        resetVideoAdaptationEvidence()
+        if (!sender.setParameters(parameters)) {
+            Log.w(TAG, "VIDEO_ADAPTATION_REJECTED: profile=$adaptiveProfile requestedLevel=$nextLevel")
+            return
         }
+        adaptationLevel = nextLevel
         configuredVideoMaxBitrateBps = target.maxBitrateBps
         degradationPreferenceName = degradationPreference.name
         videoAdaptationReason = reason
@@ -1101,12 +1112,10 @@ class WebRtcManager(private val context: Context) {
                 videoAdaptationLevel = adaptationLevel,
                 targetVideoBitrateBps = target.maxBitrateBps.toLong(),
                 videoAdaptationReason = reason,
-                degradationPreference = degradationPreferenceName,
-                captureResolution = if (adaptBeforeEncoder) "${width}×${height}" else captureResolution,
-                requestedCaptureFps = if (adaptBeforeEncoder) target.maxFps else requestedCaptureFps
+                degradationPreference = degradationPreferenceName
             )
         }
-        Log.w(TAG, "VIDEO_ADAPTATION: profile=$adaptiveProfile level=$adaptationLevel target=${width}x$height@${target.maxFps} preEncoder=$adaptBeforeEncoder maxBitrate=${target.maxBitrateBps} senderScale=${if (adaptBeforeEncoder) 1.0 else target.scaleResolutionDownBy} degradation=$degradationPreferenceName reason=$reason parametersSet=$set staleFramePolicy=drop_before_encode")
+        Log.w(TAG, "VIDEO_ADAPTATION: profile=$adaptiveProfile level=$adaptationLevel fps=${target.maxFps} maxBitrate=${target.maxBitrateBps} senderScale=${target.scaleResolutionDownBy} degradation=$degradationPreferenceName reason=$reason")
     }
 
     private fun resetVideoAdaptationEvidence() {
@@ -1178,6 +1187,10 @@ class WebRtcManager(private val context: Context) {
             relayCandidatesGathered = 0
         }
         diagnostics = BetaDiagnostics()
+        lastStatsTimestampMs = 0L
+        stagnantDecodeIntervals = 0
+        adaptationLevel = 0
+        resetVideoAdaptationEvidence()
         Log.d(TAG, "PeerConnection cleanup complete; local capture retained=${screenTrack != null}")
     }
 

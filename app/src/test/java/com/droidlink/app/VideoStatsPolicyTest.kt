@@ -46,9 +46,9 @@ class VideoStatsPolicyTest {
     }
 
     @Test fun autoTargetsReduceFpsBeforeResolution() {
-        assertEquals(VideoAdaptationTarget(12_000_000, 60, 1.0, 6_000_000.0), VideoQualityPolicy.autoTarget(60, 0))
-        assertEquals(VideoAdaptationTarget(10_000_000, 45, 1.0, 5_000_000.0), VideoQualityPolicy.autoTarget(60, 1))
-        assertEquals(VideoAdaptationTarget(8_000_000, 30, 1.0, 4_000_000.0), VideoQualityPolicy.autoTarget(60, 2))
+        assertEquals(VideoAdaptationTarget(8_000_000, 60, 1.0, 5_000_000.0), VideoQualityPolicy.autoTarget(60, 0))
+        assertEquals(VideoAdaptationTarget(6_000_000, 45, 1.0, 3_500_000.0), VideoQualityPolicy.autoTarget(60, 1))
+        assertEquals(VideoAdaptationTarget(4_500_000, 30, 1.0, 2_500_000.0), VideoQualityPolicy.autoTarget(60, 2))
         assertEquals(4.0 / 3.0, VideoQualityPolicy.autoTarget(60, 3).scaleResolutionDownBy, 0.001)
     }
 
@@ -58,8 +58,9 @@ class VideoStatsPolicyTest {
     }
 
     @Test fun resolutionReductionRequiresSustainedSeverePressure() {
-        assertEquals(VideoAdaptationAction.HOLD, VideoQualityPolicy.autoAction(2, 20, 5, 0, 60_000L))
-        assertEquals(VideoAdaptationAction.DEGRADE, VideoQualityPolicy.autoAction(2, 20, 6, 0, 60_000L))
+        assertEquals(VideoAdaptationAction.HOLD, VideoQualityPolicy.autoAction(2, 20, 2, 0, 60_000L))
+        assertEquals(VideoAdaptationAction.DEGRADE, VideoQualityPolicy.autoAction(2, 20, 3, 0, 15_000L))
+        assertEquals(VideoAdaptationAction.DEGRADE, VideoQualityPolicy.autoAction(0, 2, 2, 0, 10_000L))
     }
 
     @Test fun qualityRecoversAfterSustainedHealthyWindow() {

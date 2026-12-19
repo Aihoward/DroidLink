@@ -3,6 +3,7 @@ package com.droidlink.app
 data class BetaDiagnostics(
     val statsUpdatedAtMs: Long = 0L,
     val connectionState: String = "IDLE",
+    val connectionStateChangedAtMs: Long = 0L,
     val iceState: String = "NEW",
     val route: String = "Unknown",
     val candidatePair: String = "Not selected",
@@ -21,6 +22,7 @@ data class BetaDiagnostics(
     val framesEncoded: Long = 0L,
     val framesReceived: Long = 0L,
     val framesDecoded: Long = 0L,
+    val hasDecodedFrameCounter: Boolean = false,
     val framesRendered: Long? = null,
     val packetsReceived: Long = 0L,
     val framesDropped: Long = 0L,
@@ -169,11 +171,11 @@ object VideoQualityPolicy {
     }
 
     fun autoTarget(baseFps: Int, level: Int): VideoAdaptationTarget = when (level.coerceIn(0, MAX_AUTO_LEVEL)) {
-        0 -> VideoAdaptationTarget(12_000_000, baseFps, 1.0, 6_000_000.0)
-        1 -> VideoAdaptationTarget(10_000_000, minOf(baseFps, 45), 1.0, 5_000_000.0)
-        2 -> VideoAdaptationTarget(8_000_000, minOf(baseFps, 30), 1.0, 4_000_000.0)
-        3 -> VideoAdaptationTarget(6_000_000, minOf(baseFps, 30), 4.0 / 3.0, 2_500_000.0)
-        else -> VideoAdaptationTarget(3_500_000, minOf(baseFps, 30), 2.0, 1_500_000.0)
+        0 -> VideoAdaptationTarget(8_000_000, baseFps, 1.0, 5_000_000.0)
+        1 -> VideoAdaptationTarget(6_000_000, minOf(baseFps, 45), 1.0, 3_500_000.0)
+        2 -> VideoAdaptationTarget(4_500_000, minOf(baseFps, 30), 1.0, 2_500_000.0)
+        3 -> VideoAdaptationTarget(3_000_000, minOf(baseFps, 30), 4.0 / 3.0, 1_750_000.0)
+        else -> VideoAdaptationTarget(1_800_000, minOf(baseFps, 30), 2.0, 1_200_000.0)
     }
 
     fun lowLatencyTarget(baseFps: Int, level: Int): VideoAdaptationTarget = when (level.coerceIn(0, 3)) {
@@ -227,8 +229,9 @@ object VideoQualityPolicy {
         healthySamples: Int,
         millisecondsSinceChange: Long
     ): VideoAdaptationAction = when {
+        level < 2 && severeSamples >= 2 && millisecondsSinceChange >= 10_000L -> VideoAdaptationAction.DEGRADE
         level < 2 && constrainedSamples >= 3 && millisecondsSinceChange >= 15_000L -> VideoAdaptationAction.DEGRADE
-        level in 2 until MAX_AUTO_LEVEL && severeSamples >= 6 && millisecondsSinceChange >= 30_000L -> VideoAdaptationAction.DEGRADE
+        level in 2 until MAX_AUTO_LEVEL && severeSamples >= 3 && millisecondsSinceChange >= 15_000L -> VideoAdaptationAction.DEGRADE
         level > 0 && healthySamples >= 9 && millisecondsSinceChange >= 45_000L -> VideoAdaptationAction.RECOVER
         else -> VideoAdaptationAction.HOLD
     }

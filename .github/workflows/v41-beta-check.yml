@@ -1,0 +1,53 @@
+name: DroidLink 4.1 beta checks
+
+on:
+  push:
+    branches:
+      - 'feat/v4.1-recovery-friends'
+  pull_request:
+    branches:
+      - 'release/v4.0-stable'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install SDK and NDK for compilation checks
+        run: |
+          sdkmanager "ndk;27.0.12077973"
+          if ! sdkmanager --channel=3 "platforms;android-37"; then
+            echo "::warning::API 37 unavailable on hosted runner. Checking source against API 36 only; this is not a production build."
+            sdkmanager "platforms;android-36"
+            sed -i 's/version = release(37)/version = release(36)/;s/targetSdk = 37/targetSdk = 36/' app/build.gradle.kts
+          fi
+      - name: Test and compile beta
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+  firebase-rules:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test dependencies
+        run: npm install --prefix tools/friend-rules-tests
+      - name: Test isolated social database rules
+        run: npx --yes firebase-tools emulators:exec --only database --project demo-droidlink "npm test --prefix tools/friend-rules-tests"

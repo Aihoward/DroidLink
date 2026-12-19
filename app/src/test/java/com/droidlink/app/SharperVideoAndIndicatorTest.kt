@@ -36,9 +36,10 @@ class SharperVideoAndIndicatorTest {
     @Test fun disconnectedAndMissingOrStaleMeasurementsNeverLookExcellent() {
         assertEquals("OFFLINE", ConnectionIndicatorPolicy.quality(connected.copy(connectionState = "DISCONNECTED"), 6_000))
         assertEquals("CONNECTING", ConnectionIndicatorPolicy.quality(connected.copy(connectionState = "CONNECTING"), 6_000))
-        assertEquals("MEASURING", ConnectionIndicatorPolicy.quality(connected.copy(rttMs = null), 6_000))
-        assertEquals("MEASURING", ConnectionIndicatorPolicy.quality(connected.copy(recentPacketLossPercent = null), 6_000))
-        assertEquals("MEASURING", ConnectionIndicatorPolicy.quality(connected, 21_000))
+        assertEquals("CONNECTED", ConnectionIndicatorPolicy.quality(connected.copy(rttMs = null), 6_000))
+        assertEquals("CONNECTED", ConnectionIndicatorPolicy.quality(connected.copy(recentPacketLossPercent = null), 6_000))
+        assertEquals("STATS UNAVAILABLE", ConnectionIndicatorPolicy.quality(connected, 21_000))
+        assertEquals("STATS UNAVAILABLE", ConnectionIndicatorPolicy.quality(connected.copy(statsUpdatedAtMs = 0, connectionStateChangedAtMs = 1_000), 21_000))
         assertEquals("MEASURING", ConnectionIndicatorPolicy.quality(connected.copy(statsUpdatedAtMs = 0), 6_000))
         assertEquals("Video measuring…", ConnectionIndicatorPolicy.video(connected, true, 21_000))
     }

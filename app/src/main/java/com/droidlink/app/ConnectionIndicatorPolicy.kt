@@ -5,10 +5,11 @@ object ConnectionIndicatorPolicy {
         // Exact states: DISCONNECTED must never match CONNECTED.
         if (d.connectionState in setOf("DISCONNECTED", "FAILED", "CLOSED", "IDLE")) return "OFFLINE"
         if (d.connectionState != "CONNECTED") return "CONNECTING"
-        if (d.statsUpdatedAtMs <= 0 || nowMs - d.statsUpdatedAtMs > 15_000L || nowMs < d.statsUpdatedAtMs) return "MEASURING"
-        val rtt = d.rttMs?.takeIf { it.isFinite() && it >= 0 } ?: return "MEASURING"
-        val jitter = d.jitterMs?.takeIf { it.isFinite() && it >= 0 } ?: return "MEASURING"
-        val loss = d.recentPacketLossPercent?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: return "MEASURING"
+        if (d.statsUpdatedAtMs <= 0) return if (d.connectionStateChangedAtMs > 0 && nowMs - d.connectionStateChangedAtMs > 15_000L) "STATS UNAVAILABLE" else "MEASURING"
+        if (nowMs - d.statsUpdatedAtMs > 15_000L || nowMs < d.statsUpdatedAtMs) return "STATS UNAVAILABLE"
+        val rtt = d.rttMs?.takeIf { it.isFinite() && it >= 0 } ?: return "CONNECTED"
+        val jitter = d.jitterMs?.takeIf { it.isFinite() && it >= 0 } ?: return "CONNECTED"
+        val loss = d.recentPacketLossPercent?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: return "CONNECTED"
         return when {
             rtt >= 220 || jitter >= 55 || loss >= 8 -> "POOR"
             rtt >= 140 || jitter >= 35 || loss >= 3 -> "FAIR"
