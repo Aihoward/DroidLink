@@ -18,7 +18,11 @@ class FriendsSmokeTest {
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     private fun see(label: String) {
-        ui.waitUntil(20_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        try { ui.waitUntil(20_000) { shows(label) } }
+        catch (error: Throwable) {
+            ui.onRoot().printToLog("DroidLink")
+            throw error
+        }
     }
 
     private fun shows(label: String) = ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()

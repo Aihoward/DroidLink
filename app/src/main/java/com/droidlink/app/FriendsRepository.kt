@@ -59,12 +59,15 @@ class FriendsRepository(
             val message = try {
                 withTimeout(15_000L) { work() }
             } catch (_: TimeoutCancellationException) {
+                android.util.Log.w("DroidLink", "FRIENDS_COMMAND: no answer connected=${state.connected}")
                 "No confirmation yet. Check your connection and refresh before retrying."
             } catch (e: CancellationException) {
                 throw e
             } catch (_: FirebaseAuthUserCollisionException) {
                 "That email belongs to another account. Your current Friend ID is unchanged."
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // Type and message only. Never log addresses, passwords or tokens.
+                android.util.Log.w("DroidLink", "FRIENDS_COMMAND: failed type=${e.javaClass.simpleName} message=${e.message}")
                 failure
             }
             if (epoch == generation) publish(state.copy(loading = false, status = message))
@@ -76,7 +79,8 @@ class FriendsRepository(
         if (restoreOnly && auth.currentUser == null) return
         command("Friends unavailable. Room codes still work.", false) {
             val user = auth.currentUser ?: requireNotNull(auth.signInAnonymously().await().user)
-            register(user, displayName)
+            android.util.Log.d("DroidLink", "FRIENDS_CONNECT: signed in")
+            register(user, displayName).also { android.util.Log.d("DroidLink", "FRIENDS_CONNECT: ready") }
         }
     }
 

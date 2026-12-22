@@ -48,11 +48,11 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-          # Including this file gives the job its own cache, with the Android test libraries.
+          # The extra file gives this job its own cache, with the Android test libraries.
           cache-dependency-path: |
             **/*.gradle*
             gradle/**
-            .github/workflows/v41-beta-check.yml
+            tools/friend-rules-tests/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -94,7 +94,7 @@ jobs:
             adb reverse tcp:9099 tcp:9099 &&
             npx --yes firebase-tools@16.0.1 emulators:exec --only database,auth --project demo-droidlink
             "./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.droidlink.app.FriendsRoomTest,com.droidlink.app.FriendsSmokeTest"
-            ; RESULT=$?; adb logcat -d -s DroidLink:V RepoOperation:V | grep -E "TEST_WAIT|CLAIM|SLOT|room|Text = |Node #" | tail -90; exit $RESULT
+            ; RESULT=$?; adb logcat -d -s DroidLink:V RepoOperation:V | grep -E "TEST_WAIT|FRIENDS_|CLAIM|SLOT|room|Text = |Node #" | tail -140; exit $RESULT
   firebase-rules:
     runs-on: ubuntu-24.04
     steps:
