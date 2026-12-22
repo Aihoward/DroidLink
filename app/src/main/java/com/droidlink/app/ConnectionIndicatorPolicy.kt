@@ -19,9 +19,16 @@ object ConnectionIndicatorPolicy {
     }
 
     fun video(d: BetaDiagnostics, receiving: Boolean, nowMs: Long): String {
-        if (d.connectionState != "CONNECTED" || d.statsUpdatedAtMs <= 0 || nowMs - d.statsUpdatedAtMs > 15_000L || nowMs < d.statsUpdatedAtMs) return "Video measuring…"
+        // Share the quality label's deadlines so this line cannot say "measuring" forever.
+        when (quality(d, nowMs)) {
+            "OFFLINE" -> return "No video connection"
+            "CONNECTING" -> return "Waiting for connection"
+            "MEASURING" -> return "Video measuring…"
+            "STATS UNAVAILABLE" -> return "Video stats unavailable"
+        }
         val resolution = if (receiving) d.decodedResolution else d.encodedResolution
-        val fps = if (receiving) d.receiveFps else d.encodeFps
+        // Frames can keep arriving while the decoder is stuck. Show what the player can see.
+        val fps = if (receiving) d.decodeFps ?: d.receiveFps else d.encodeFps
         val size = resolution.takeUnless { it in setOf("Unavailable", "Unknown", "—") } ?: "—"
         val rate = fps?.takeIf { it.isFinite() && it >= 0 }?.let { "${it.toInt()} FPS" } ?: "— FPS"
         return "$size · $rate"

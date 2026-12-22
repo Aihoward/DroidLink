@@ -41,7 +41,16 @@ class SharperVideoAndIndicatorTest {
         assertEquals("STATS UNAVAILABLE", ConnectionIndicatorPolicy.quality(connected, 21_000))
         assertEquals("STATS UNAVAILABLE", ConnectionIndicatorPolicy.quality(connected.copy(statsUpdatedAtMs = 0, connectionStateChangedAtMs = 1_000), 21_000))
         assertEquals("MEASURING", ConnectionIndicatorPolicy.quality(connected.copy(statsUpdatedAtMs = 0), 6_000))
-        assertEquals("Video measuring…", ConnectionIndicatorPolicy.video(connected, true, 21_000))
+        assertEquals("Video stats unavailable", ConnectionIndicatorPolicy.video(connected, true, 21_000))
+    }
+
+    @Test fun videoLineNeverStaysOnMeasuringAndShowsAFrozenDecoder() {
+        val waiting = connected.copy(statsUpdatedAtMs = 0, connectionStateChangedAtMs = 1_000)
+        assertEquals("Video measuring…", ConnectionIndicatorPolicy.video(waiting, true, 6_000))
+        assertEquals("Video stats unavailable", ConnectionIndicatorPolicy.video(waiting, true, 16_001))
+        assertEquals("No video connection", ConnectionIndicatorPolicy.video(connected.copy(connectionState = "FAILED"), true, 6_000))
+        assertEquals("Waiting for connection", ConnectionIndicatorPolicy.video(connected.copy(connectionState = "CONNECTING"), true, 6_000))
+        assertEquals("1920×1080 · 0 FPS", ConnectionIndicatorPolicy.video(connected.copy(decodeFps = 0.0), true, 6_000))
     }
 
     @Test fun qualityUsesRecentLossAndVideoUsesActualDirection() {
