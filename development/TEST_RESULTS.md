@@ -1,6 +1,6 @@
 # Test results
 
-## GitHub CI at `41cfeaf`, 22 December 2026
+## GitHub CI at `32a4f69`, 22 December 2026
 
 | Check | Result |
 | --- | --- |
@@ -8,11 +8,13 @@
 | Release lint | Passed |
 | Unit tests (145) | Passed |
 | Firebase rules and sign-in, local emulators | 41 of 41 passed |
-| Android 14 emulator with real Firebase SDK | 5 of 5 passed |
+| Android 14 emulator with real Firebase SDK | 6 of 6 passed, then the Friends screen test 30 more times in a row |
 
 The Android tests cut the real connection and check that a guest seat returns after six separate drops and 20 rapid ones, a private seat returns,
 a private room survives its host dropping, and a player who leaves on purpose does not reappear.
 They also connect Friends 12 times in a row while a signed-out room-code connection is open.
+One test types with the screen sideways and requires the text box to stay visible. It failed before `6cbd91a` with
+0 pixels visible and passes now with all 64. The Friends screen test drives tabs, touch, a D-pad and rotation.
 They use placeholder signaling: **no video, audio or controller data was sent.**
 
 **Not run:** a signed or packaged release APK, any physical device, Friends on live Firebase, latency measurement.
@@ -45,4 +47,6 @@ Run each reconnect test in a room-code game and in a private friend room.
 - [ ] The indicator never stays on "Measuring" longer than 15 seconds.
 - [ ] Audio, buttons and sticks work after each recovery, and no button stays held.
 - [ ] Set one device's clock 2 minutes slow. It can still join.
+- [ ] Hold the device sideways, open Friends, Add, and type. The text box stays visible above the keyboard.
+- [ ] Move through every Friends tab with a controller. The page always matches the highlighted tab.
 - [ ] 30-minute session, rotation, backgrounding, and players 2 to 4 together.

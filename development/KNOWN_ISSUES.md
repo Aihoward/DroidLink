@@ -26,5 +26,7 @@ Look for `STALE_TURN_RESULT_IGNORED`, `DUPLICATE_PEER_DISCARDED`, `CLAIM_LOST_PE
 5. Blocking a friend does not end a game already in progress.
 6. Pressing buttons for 10 seconds on a screen that never changes can look like a freeze and cause a rejoin,
    at most once per minute of playback.
-7. GitHub issue #15, "Gamepad remote: unavailable": the host needs access to `/dev/uinput`, which most Android
+7. The Friends screen test sometimes stalled because the app never came to rest. It has not happened since `6cbd91a`
+   (more than 60 runs), but the exact trigger was not isolated. If it returns, `run-android.sh` prints what was busy.
+8. GitHub issue #15, "Gamepad remote: unavailable": the host needs access to `/dev/uinput`, which most Android
    devices only allow with root or privileged setup. The app reports this correctly. It is a platform limit.

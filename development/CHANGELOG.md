@@ -25,9 +25,12 @@ Later the same day, after the owner confirmed Friends for 4.1:
 - Long sessions keep accepting connection candidates from new networks.
 - CI requests `platforms;android-37.0`, so checks use the real API 37 SDK. A new job runs the Friends and room
   tests on an Android 14 emulator.
-- Last code commit: `41cfeaf`.
 - Connecting Friends no longer fails when room codes were used first. The first profile read could be denied
   because the open connection learns about a sign-in slightly later.
+- `6cbd91a`: typing with the screen sideways hides the menu bars, so the text box is no longer squeezed to nothing.
+- `8c9c15a`, `27be281`, `32a4f69`: each Friends tab has its own list. The shared one could keep showing the previous
+  page after a tab press. The controller highlight no longer depends on a scroll finishing.
+- Last code commit: `32a4f69`.
 - Live Firebase set up with owner approval: sign-in enabled and Friends rules published.
 
 ## 22 December 2026: Codex, `a4abba7` to `5ffadcc`
