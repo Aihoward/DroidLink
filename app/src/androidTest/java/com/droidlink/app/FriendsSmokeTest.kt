@@ -1,13 +1,16 @@
 package com.droidlink.app
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.input.key.Key
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import org.junit.Assert.assertEquals
+import org.junit.BeforeClass
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +18,15 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class FriendsSmokeTest {
+    companion object {
+        /** The menu background redraws 20 times a second, so Espresso could wait forever for an idle app. */
+        @JvmStatic @BeforeClass fun useStillBackground() {
+            InstrumentationRegistry.getInstrumentation().targetContext
+                .getSharedPreferences("droid_link_ui", Context.MODE_PRIVATE)
+                .edit().putBoolean("animated_background", false).commit()
+        }
+    }
+
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
     private fun see(label: String) {
