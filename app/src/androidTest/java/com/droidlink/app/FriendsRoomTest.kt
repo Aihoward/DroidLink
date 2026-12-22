@@ -60,8 +60,14 @@ class FriendsRoomTest {
                 manager.claimRemoteSlot(code,joiner,metadata,{joined.complete(it)},{joined.completeExceptionally(Exception(it))})
                 val seat = withTimeout(8_000) { joined.await() }
                 eventually("claim visible") { watch.seen.lastOrNull() == joiner }
-                // The first round drops the connection before the keeper has received any event.
+                // Drop within milliseconds of joining, before the keeper has received any event. The server
+                // may or may not notice so short a session. Either way the player must hold the seat after.
                 manager.keepClaim(code,seat,metadata)
+                DroidLinkFirebase.database.goOffline()
+                delay(300)
+                DroidLinkFirebase.database.goOnline()
+                delay(6_000)
+                assertEquals("Seat after an immediate drop",joiner,watch.seen.last())
                 repeat(6) { round ->
                     watch.seen.clear()
                     DroidLinkFirebase.database.goOffline()
