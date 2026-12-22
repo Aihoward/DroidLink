@@ -15,17 +15,6 @@ class FirebaseRoomManager {
     private data class ValueRegistration(val owner: String, val query: Query, val listener: ValueEventListener)
     private data class ChildRegistration(val owner: String, val query: Query, val listener: ChildEventListener)
 
-    // Guest play stays separate from Friends. The isolated project accepts only
-    // authenticated requests, so guest rooms get a silent anonymous session.
-    private fun prepareGuest(onError: (String) -> Unit, ready: () -> Unit) {
-        if (!BuildConfig.SPARK_PILOT) return ready()
-        val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
-        if (auth.currentUser != null) return ready()
-        auth.signInAnonymously()
-            .addOnSuccessListener { ready() }
-            .addOnFailureListener { onError("Test service unavailable. Check your internet connection.") }
-    }
-
     private val secureRandom = SecureRandom()
     // Firebase's checked-in Android resources already specify the same database
     // URL. Use the configured instance so staging Auth, friends and rooms
@@ -44,7 +33,7 @@ class FirebaseRoomManager {
             if (!BuildConfig.FRIENDS_ENABLED) return onError("Protected rooms are unavailable.")
             return protectedAdmission.create(metadata,onSuccess,onError)
         }
-        prepareGuest(onError) { createRoomAttempt(0, metadata, onSuccess, onError) }
+        createRoomAttempt(0, metadata, onSuccess, onError)
     }
 
     private fun createRoomAttempt(attempt: Int, metadata: MultiplayerParticipantMetadata, onSuccess: (String) -> Unit, onError: (String) -> Unit) {
@@ -79,7 +68,7 @@ class FirebaseRoomManager {
         }
         if (FriendPolicy.protectedCode(code)) return protectedAdmission.claim(code,joinerId,metadata,invite,recovery,onSuccess,onError)
         if (invite != null) return onError("Invalid private invitation")
-        prepareGuest(onError) { claimGuest(code,joinerId,metadata,onSuccess,onError) }
+        claimGuest(code,joinerId,metadata,onSuccess,onError)
     }
 
     private fun claimGuest(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata,

@@ -16,9 +16,9 @@ object TurnServerManager {
     private const val WORKER_URL =
         "https://droidlink-turrn.camperkins30.workers.dev/"
 
-    // Only the two isolated test builds skip the relay. Do not key this on FRIENDS_ENABLED:
+    // Only the local emulator build skips the relay. Do not key this on FRIENDS_ENABLED:
     // enabling Friends in a release would then remove TURN and break most internet sessions.
-    val relayDisabled: Boolean get() = BuildConfig.FRIENDS_LOCAL || BuildConfig.SPARK_PILOT
+    val relayDisabled: Boolean get() = BuildConfig.FRIENDS_LOCAL
 
     fun fetchIceServers(
         onResult: (Result<List<PeerConnection.IceServer>>) -> Unit

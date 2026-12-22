@@ -29,6 +29,3 @@ keystore.properties
 /tools/friend-rules-tests/node_modules/
 /firebase-debug.log
 /database-debug.log
-
-# Local test-project client config, built from the registered Android app.
-/app/src/sparkPilot/res/values/firebase_config.xml
