@@ -127,6 +127,9 @@ class WebRtcManager(private val context: Context) {
     @Volatile private var closed = false
     @Volatile private var iceRestartInProgress = false
     private var relayCandidatesGathered = 0
+    // Identifies the newest connection attempt. TURN lookups can outlive close()+initialize()
+    // by up to a minute, and `closed` alone cannot tell an old lookup from the current one.
+    private val attempts = AttemptGate()
 
     fun initialize() {
         synchronized(lock) {
@@ -180,9 +183,13 @@ class WebRtcManager(private val context: Context) {
             factory
         }
         if (currentFactory == null) { onError("WebRTC factory has not been initialized"); return }
+        val attempt = attempts.begin()
         Log.d(TAG, "TURN request started")
         TurnServerManager.fetchIceServers { result ->
-            if (closed) return@fetchIceServers
+            if (closed || !attempts.isCurrent(attempt)) {
+                Log.w(TAG, "STALE_TURN_RESULT_IGNORED: attempt=$attempt closed=$closed")
+                return@fetchIceServers
+            }
             val servers = result.getOrElse { error ->
                 Log.e(TAG, "TURN request failure; using STUN fallback", error)
                 listOf(
@@ -207,7 +214,16 @@ class WebRtcManager(private val context: Context) {
             }
             val created = currentFactory.createPeerConnection(config, observer())
             if (created == null) { onError("WebRTC failed to create PeerConnection"); return@fetchIceServers }
-            synchronized(lock) { peer = created }
+            // The session may have been closed or restarted while the native peer was built.
+            // Never replace a live peer: its stats collector and channels would be orphaned.
+            val accepted = synchronized(lock) {
+                (!closed && peer == null && attempts.isCurrent(attempt)).also { if (it) peer = created }
+            }
+            if (!accepted) {
+                Log.w(TAG, "DUPLICATE_PEER_DISCARDED: attempt=$attempt")
+                try { created.dispose() } catch (_: Exception) {}
+                return@fetchIceServers
+            }
             Log.d(TAG, "PeerConnection created")
             if (createControlChannel) {
                 registerDataChannel(created.createDataChannel(CONTROL_CHANNEL, DataChannel.Init().apply { ordered = true }), "local")
@@ -1173,6 +1189,7 @@ class WebRtcManager(private val context: Context) {
     }
 
     fun closePeerConnectionPreservingLocalMedia() {
+        attempts.invalidate()
         Log.d(TAG, "Closing PeerConnection while preserving shared host capture")
         onControlMessageReceived = null
         onConnectionStateChanged = null
@@ -1217,7 +1234,7 @@ class WebRtcManager(private val context: Context) {
 
     fun close() {
         if (closed) return
-        closed = true; Log.d(TAG, "Closing WebRTC session")
+        closed = true; attempts.invalidate(); Log.d(TAG, "Closing WebRTC session")
         // Break Activity callback references before native close/dispose can emit late events.
         onControlMessageReceived = null
         onConnectionStateChanged = null
