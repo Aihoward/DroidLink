@@ -41,6 +41,7 @@ Do not continue there. This branch replaces it.
 
 ## Next action
 
-1. Confirm the signing key, then build and verify the signed APK with `development/v4.1/STABLE_RELEASE.md`.
-2. Install it over 4.0 on two devices and run the manual tests in `development/TEST_RESULTS.md`.
+1. Owner runs `bash tools/build-signed-release.sh` on the Mac. It checks the key, builds, signs and verifies the APK.
+2. Install it over 4.0 on the owner's device. With approval, publish a pre-release for a remote tester
+   (`development/v4.1/PRERELEASE_NOTES.md`, `TESTER_GUIDE.md`). The longer list is in `development/TEST_RESULTS.md`.
 3. Finish step 7 of `development/v4.1/FIREBASE_SETUP.md` during that test.

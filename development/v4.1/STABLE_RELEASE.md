@@ -1,7 +1,14 @@
 # DroidLink 4.1 update
 
-> **Local Friends branch update · 22 December 2026**
-> This file records the earlier PR plan. Use the [current roadmap](../../DROIDLINK_4.1_ROADMAP.md) and [test report](../../DROIDLINK_4.1_TEST_REPORT.md) for this branch. Debug uses isolated Firebase emulators and release hides Friends. Keep the original stable signing requirements. Do not use the historical setup or publishing steps to change live services or distribute an APK.
+> **Current process, 22 December 2026**
+> 1. On the owner's Mac, run `bash tools/build-signed-release.sh`. It checks the key, builds, signs and verifies the APK
+>    in `release-output/`. The owner types the password. Never put it in chat, Git or logs.
+> 2. Run `bash tools/build-signed-release.sh install` to update a plugged-in phone without losing data.
+> 3. With the owner's approval, publish a GitHub **pre-release** with `PRERELEASE_NOTES.md` and test with `TESTER_GUIDE.md`.
+> 4. After testing passes and the owner approves, publish 4.1 as the normal release.
+>
+> The sections below are the earlier plan. Friends is included in release builds and the live Firebase setup is done,
+> see `FIREBASE_SETUP.md`.
 
 Ship one normal APK from Aihoward/DroidLink. It must install over published 4.0 Stable and retain profiles, preferences, avatars, and app data. No new application ID, new signing key, Ghost APK, or debug APK release.
 

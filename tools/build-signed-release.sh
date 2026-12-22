@@ -30,7 +30,7 @@ sha256() { if command -v shasum >/dev/null; then shasum -a 256 "$1"; else sha256
 verify() {
   local apk="$1" version="${2:-$VERSION}" code="${3:-$CODE}" tools info manifest certs
   [ -f "$apk" ] || stop "There is no APK at $apk"
-  tools="$(for d in "$SDK"/build-tools/*; do [ -x "$d/apksigner" ] && [ -x "$d/aapt" ] && echo "$d"; done | sort -t. -k1,1V | tail -1)"
+  tools="$(for d in "$SDK"/build-tools/*; do [ -x "$d/apksigner" ] && [ -x "$d/aapt" ] && echo "$d"; done | sort -V | tail -1)"
   [ -n "$tools" ] || stop "Android build-tools were not found in $SDK"
   info="$("$tools/aapt" dump badging "$apk")" || stop "The APK cannot be read."
   case "$info" in

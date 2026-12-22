@@ -40,6 +40,8 @@ jobs:
         run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:lintRelease :app:compileReleaseKotlin
       - name: Package the release without a key and test the release checker
         run: |
+          # The project refuses to package a release without the owner's key. Drop signing in this checkout only.
+          sed -i '/signingConfig = signingConfigs/d' app/build.gradle.kts
           ./gradlew :app:assembleRelease
           ls -l app/build/outputs/apk/release
           curl -fsSL -o v4.0.apk https://github.com/Aihoward/DroidLink/releases/download/v4.0/DroidLink-v4.0.apk

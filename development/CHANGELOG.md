@@ -31,6 +31,8 @@ Later the same day, after the owner confirmed Friends for 4.1:
 - `8c9c15a`, `27be281`, `32a4f69`: each Friends tab has its own list. The shared one could keep showing the previous
   page after a tab press. The controller highlight no longer depends on a scroll finishing.
 - Last code commit: `32a4f69`.
+- `tools/build-signed-release.sh` checks the key, builds, signs and verifies the APK in one command. CI now packages the
+  release, without a key and without uploading it, and tests the checker against the published 4.0 APK.
 - Live Firebase set up with owner approval: sign-in enabled and Friends rules published.
 
 ## 22 December 2026: Codex, `a4abba7` to `5ffadcc`
