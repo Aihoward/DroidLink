@@ -8,7 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,9 +105,9 @@ fun FriendsContent(
         if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = accent)
         if (state.status.isNotBlank()) Text(state.status,color = accent, fontSize = 13.sp, maxLines = 3)
         if (state.id.isNotEmpty() && !state.connected) Text("Offline · reconnecting", color = muted)
-        // Each tab owns its list. A shared one reused its first row between tabs and could keep showing the old tab.
+        // Each tab owns its list. A shared one reused its first row between tabs and could keep showing the old tab. It always opens at the top.
         key(tab, state.id) { LazyColumn(
-            state = rememberLazyListState(), modifier = Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth(),
+            state = remember { LazyListState() }, modifier = Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 10.dp)
         ) {
             if (tab == "Account") {
