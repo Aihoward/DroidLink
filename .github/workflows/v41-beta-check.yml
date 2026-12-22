@@ -83,7 +83,7 @@ jobs:
           exit 1
       # The test app talks only to loopback Firebase emulators. It is never uploaded or published.
       - name: Test Friends and room seats on Android 14
-        timeout-minutes: 25
+        timeout-minutes: 40
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -94,7 +94,7 @@ jobs:
             adb reverse tcp:9000 tcp:9000 &&
             adb reverse tcp:9099 tcp:9099 &&
             npx --yes firebase-tools@16.0.1 emulators:exec --only database,auth --project demo-droidlink
-            "UI_REPEATS=12 tools/friend-rules-tests/run-android.sh"
+            "UI_REPEATS=30 tools/friend-rules-tests/run-android.sh"
   firebase-rules:
     runs-on: ubuntu-24.04
     steps:

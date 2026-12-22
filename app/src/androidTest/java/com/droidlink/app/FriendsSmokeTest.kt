@@ -51,6 +51,17 @@ class FriendsSmokeTest {
         error("Tab $tab never showed: $expected")
     }
 
+    /** Controller highlight. Records a late arrival, and shows the screen if it never comes. */
+    private fun highlighted(label: String) {
+        fun there() = ui.onAllNodes(hasText(label) and isFocused()).fetchSemanticsNodes().isNotEmpty()
+        if (there()) return
+        val on = ui.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.toString() }
+        android.util.Log.w("DroidLink", "TEST_WAIT: highlight not on $label yet, focused=$on touchMode=${ui.activity.window.decorView.isInTouchMode} window=${ui.activity.hasWindowFocus()}")
+        if (runCatching { ui.waitUntil(5_000) { there() } }.isSuccess) return
+        ui.onRoot().printToLog("DroidLink")
+        error("The highlight never reached $label")
+    }
+
     @Test fun localOnlyConnectAndNavigate() {
         check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
         ui.waitUntil(15_000) {
@@ -77,8 +88,9 @@ class FriendsSmokeTest {
         ui.runOnUiThread { ui.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         ui.waitUntil(10_000) { ui.activity.resources.configuration.screenWidthDp > ui.activity.resources.configuration.screenHeightDp }
         openTab("Requests","No pending requests on this page.")
+        highlighted("Requests")
         ui.onNodeWithText("Requests").performKeyInput { pressKey(Key.DirectionRight) }
-        ui.onNodeWithText("Add").assertIsFocused()
+        highlighted("Add")
         ui.onNodeWithText("Add").performKeyInput { pressKey(Key.DirectionCenter) }
         see("FIND PLAYER")
         ui.onNodeWithText("Account").performScrollTo().performClick()
