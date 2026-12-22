@@ -84,11 +84,12 @@ fun FriendsContent(
     val back = { if (tab != "Friends" && state.id.isNotEmpty()) tab = "Friends" else onHome() }
     BackHandler(enabled = dialog == null) { back() }
     LaunchedEffect(tab, state.id) {
-        list.scrollToItem(0)
+        // Highlight first: another scroll, such as the keyboard closing, can cancel scrollToItem and end this effect.
         if (state.id.isNotEmpty()) {
             input.requestInputMode(InputMode.Keyboard)
             focus[tabs.indexOf(tab)].requestFocus()
         }
+        list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize().onPreviewKeyEvent {
         val event = it.nativeKeyEvent

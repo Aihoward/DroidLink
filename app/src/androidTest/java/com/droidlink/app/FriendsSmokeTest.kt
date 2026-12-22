@@ -2,6 +2,7 @@ package com.droidlink.app
 
 import android.content.Context
 import android.content.pm.ActivityInfo
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.input.key.Key
@@ -55,7 +56,7 @@ class FriendsSmokeTest {
     private fun highlighted(label: String) {
         fun there() = ui.onAllNodes(hasText(label) and isFocused()).fetchSemanticsNodes().isNotEmpty()
         if (there()) return
-        val on = ui.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.toString() }
+        val on = ui.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text) }
         android.util.Log.w("DroidLink", "TEST_WAIT: highlight not on $label yet, focused=$on touchMode=${ui.activity.window.decorView.isInTouchMode} window=${ui.activity.hasWindowFocus()}")
         if (runCatching { ui.waitUntil(5_000) { there() } }.isSuccess) return
         ui.onRoot().printToLog("DroidLink")
