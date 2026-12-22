@@ -80,7 +80,9 @@ internal class FriendRoomAdmission(
             while (isActive) {
                 // Reopen admission as soon as the host is back, not up to a minute later.
                 withTimeoutOrNull(FriendPolicy.HEARTBEAT_MS) { reconnected.receive() }
-                try { beat(room) }
+                // Without a limit, one lost callback would end the heartbeat and close admission for good.
+                try { withTimeout(BEAT_TIMEOUT_MS) { beat(room) } }
+                catch (_: TimeoutCancellationException) { reconnected.trySend(Unit) }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { Log.w(TAG, "PRIVATE_ROOM_HEARTBEAT_FAILED", e) }
             }
@@ -193,6 +195,7 @@ internal class FriendRoomAdmission(
     private companion object {
         const val TAG = "DroidLink"
         const val CREATE_ATTEMPTS = 5
+        const val BEAT_TIMEOUT_MS = 10_000L
         const val RECOVERY_ATTEMPTS = 6
         const val RECOVERY_RETRY_MS = 3_000L
     }

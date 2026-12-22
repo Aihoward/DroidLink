@@ -73,14 +73,16 @@ class FriendsRoomTest {
                 }
                 // Rapid drops can land before that cleanup exists. The seat may then never disappear,
                 // but the player must hold it afterwards and it must still be released by a later drop.
-                repeat(5) {
+                repeat(20) {
                     DroidLinkFirebase.database.goOffline()
-                    delay(60)
+                    delay(20L + it * 7)
                     DroidLinkFirebase.database.goOnline()
-                    delay(120)
+                    delay(40L + it * 13)
                 }
-                delay(5_000)
-                assertEquals("Seat after rapid drops",joiner,watch.seen.last())
+                delay(500)
+                eventually("seat after rapid drops") { watch.seen.last() == joiner }
+                delay(6_000)
+                assertEquals("Seat stays after rapid drops",joiner,watch.seen.last())
                 watch.seen.clear()
                 DroidLinkFirebase.database.goOffline()
                 eventually("cleanup still registered") { null in watch.seen }

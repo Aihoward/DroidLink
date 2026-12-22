@@ -50,12 +50,15 @@ internal class SeatKeeper(
                 try {
                     // Offline answers come from a local cache and cannot show whether the room still exists.
                     awaitConnection()
-                    restore(this@SeatKeeper)
+                    // The SDK can drop the callback of an operation that a disconnect interrupts.
+                    withTimeout(RESTORE_TIMEOUT_MS) { restore(this@SeatKeeper) }
                     if (closed) return@launch
                     Log.w("DroidLink", "CLAIM_RESTORED: attempt=${it + 1}")
                     start()
                     // Another drop during the attempt leaves the seat empty again. Go round once more.
                     if (!lostWhileRestoring) return@launch
+                } catch (_: TimeoutCancellationException) {
+                    Log.w("DroidLink", "CLAIM_RESTORE_RETRY: attempt=${it + 1} reason=no answer")
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     Log.w("DroidLink", "CLAIM_RESTORE_RETRY: attempt=${it + 1} reason=${e.message}")
@@ -81,5 +84,6 @@ internal class SeatKeeper(
         // Covers the reconnect grace and a host that needs a moment to come back.
         const val ATTEMPTS = 40
         const val RETRY_MS = 2_000L
+        const val RESTORE_TIMEOUT_MS = 4_000L
     }
 }
