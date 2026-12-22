@@ -101,6 +101,29 @@ class FriendsRoomTest {
         }
     }
 
+    @Test fun connectingFriendsWorksRightAfterUsingRoomCodes() = runBlocking {
+        withContext(Dispatchers.Main) {
+            check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
+            repeat(12) { round ->
+                FirebaseAuth.getInstance().signOut()
+                // Keeps a signed-out connection open, as room-code play does.
+                val guest = Watch(DroidLinkFirebase.database.getReference("rooms/123456/status"))
+                eventually("signed-out connection $round") { guest.seen.isNotEmpty() }
+                var state = FriendState()
+                val friends = FriendsRepository { state = it }
+                try {
+                    friends.start("Player $round")
+                    eventually("first answer $round") { !state.loading && (state.id.isNotEmpty() || state.status.isNotEmpty()) }
+                    assertTrue("Round $round: ${state.status}",state.id.isNotEmpty())
+                } finally {
+                    friends.close()
+                    guest.close()
+                }
+            }
+            FirebaseAuth.getInstance().signOut()
+        }
+    }
+
     @Test fun manualGuestCodeSupportsThreeRemotePlayers() = runBlocking {
         withContext(Dispatchers.Main) {
             check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")

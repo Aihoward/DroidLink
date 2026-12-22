@@ -30,6 +30,7 @@ class FriendsRepository(
     private var state = FriendState()
     private val me get() = state.id
     private var generation = 0
+    private companion object { const val SIGN_IN_READS = 7 }
     private var revision = 0L
     private var offset = 0L
     private var foreground = true
@@ -84,11 +85,27 @@ class FriendsRepository(
         }
     }
 
+    /**
+     * An open database connection learns about a new sign-in a moment later. Until then the rules treat
+     * this player as signed out, so a denied first read is not final.
+     */
+    private suspend fun readAfterSignIn(ref: DatabaseReference): DataSnapshot {
+        repeat(SIGN_IN_READS) {
+            try { return ref.get().await() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                android.util.Log.d("DroidLink", "FRIENDS_CONNECT: profile not readable yet, attempt=${it + 1}")
+                delay(200L * (it + 1))
+            }
+        }
+        return ref.get().await()
+    }
+
     private suspend fun register(user: FirebaseUser, localName: String): String {
         val id = user.uid
         require(FriendPolicy.validId(id))
         val profile = root.child("friendProfiles/$id")
-        val existing = profile.get().await()
+        val existing = readAfterSignIn(profile)
         val name = ProfilePolicy.normalizeDisplayName(existing.child("displayName").value as? String ?: localName)
         revision = existing.child("revision").asLong()
         if (revision == 0L) {
