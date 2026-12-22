@@ -67,6 +67,7 @@ data class FriendState(
     val entries: List<FriendEntry> = emptyList(),
     val sent: Map<String, FriendInvite> = emptyMap(),
     val alert: String = "",
+    val alertTab: String = "Friends",
     val invites: List<FriendInvite> = emptyList(),
     val blocked: Set<String> = emptySet(),
     val profileName: String = "",

@@ -1,5 +1,6 @@
 package com.droidlink.app
 
+import androidx.core.content.edit
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
@@ -13,6 +14,7 @@ import java.util.UUID
 class FriendsRepository(
     authSource: () -> FirebaseAuth = { FirebaseAuth.getInstance() },
     databaseSource: () -> FirebaseDatabase = { DroidLinkFirebase.database },
+    private val alertHistory: android.content.SharedPreferences? = null,
     private val onState: (FriendState) -> Unit
 ) {
     private val auth by lazy(authSource)
@@ -90,6 +92,7 @@ class FriendsRepository(
             revision = 1
         }
         check(auth.currentUser?.uid == id)
+        alertHistory?.getString(id, null)?.split('|')?.takeLast(128)?.let { reviewed.addAll(it) }
         publish(state.copy(id = id, profileName = name, linked = !user.isAnonymous, verified = user.isEmailVerified,
             handle = existing.child("handle").value as? String ?: ""))
         observe("clock", db.getReference(".info/serverTimeOffset")) {
@@ -220,7 +223,8 @@ class FriendsRepository(
             val reset = since == 0L || now() - since >= FriendPolicy.DAY_MS
             val count = if (reset) 1L else quota.child("count").asLong()+1
             if (count > FriendPolicy.MAX_REQUESTS) return@command "Daily request limit reached."
-            val edge = mapOf("sender" to me,"recipient" to other,"status" to "pending","createdAt" to ServerValue.TIMESTAMP)
+            val edge = mapOf("sender" to me,"recipient" to other,"status" to "pending",
+                "createdAt" to ServerValue.TIMESTAMP, "updatedAt" to ServerValue.TIMESTAMP)
             val rate = mapOf("peer" to other,"count" to count,"at" to ServerValue.TIMESTAMP,
                 "since" to if (reset) ServerValue.TIMESTAMP else since)
             root.updateChildren(pair(other,edge) + ("friendSends/$me" to rate)).await()
@@ -234,7 +238,8 @@ class FriendsRepository(
     fun accept(edge: FriendRelationship) {
         if (edge.recipient != me || edge.status != "pending" || edge !in edges) return
         command("Request changed or unavailable.") {
-            root.updateChildren(pair(edge.sender,edge.payload("accepted"))).await()
+            val accepted = edge.payload("accepted") + ("updatedAt" to ServerValue.TIMESTAMP)
+            root.updateChildren(pair(edge.sender,accepted)).await()
             "Friend added."
         }
     }
@@ -393,7 +398,7 @@ class FriendsRepository(
                 updateAlerts()
             }
             if (id !in friends) continue
-            observe("presence/$id",root.child("friendPresence/$id"),{ sessions.remove(id); render() }) { data ->
+            observe("presence/$id",root.child("friendPresence/$id").orderByChild("at").limitToLast(5),{ sessions.remove(id); render() }) { data ->
                 sessions[id] = data.children.map { (it.child("state").value as? String ?: "unknown") to it.child("at").asLong() }
                 render()
             }
@@ -464,7 +469,7 @@ class FriendsRepository(
             else updateAlerts()
             return
         }
-        observe("activity",page("friendLinks",emptyList())) { data ->
+        observe("activity",root.child("friendLinks/$me").orderByChild("updatedAt").limitToLast(FriendPolicy.PAGE_SIZE)) { data ->
             summary = data.children.mapNotNull { child ->
                 val from = child.child("sender").value as? String ?: return@mapNotNull null
                 val to = child.child("recipient").value as? String ?: return@mapNotNull null
@@ -519,15 +524,18 @@ class FriendsRepository(
                 if (it.status == "accepted" && it.sender == me && state.enabled("acceptAlerts")) events[key] = "Friend request accepted"
             }
         }
-        if (roster) reviewed.addAll(events.keys)
-        while (reviewed.size > 128) reviewed.remove(reviewed.first())
+        if (roster && reviewed.addAll(events.keys)) {
+            while (reviewed.size > 128) reviewed.remove(reviewed.first())
+            alertHistory?.edit { putString(me,reviewed.joinToString("|")) }
+        }
         val unread = events.filterKeys { it !in reviewed }
         val message = when (unread.size) {
             0 -> ""
             1 -> unread.values.first() + " · View Friends"
             else -> "${unread.size} updates · View Friends"
         }
-        publish(state.copy(alert = message, invites = invites, sent = sent))
+        val target = if (unread.isNotEmpty() && unread.values.all { it == "Friend request" }) "Requests" else "Friends"
+        publish(state.copy(alert = message, alertTab = target, invites = invites, sent = sent))
         inviteTimer?.cancel()
         val expiry = (pending + sent.values).minOfOrNull { it.createdAt + FriendPolicy.INVITE_TTL_MS + 1 }
         if (expiry != null) inviteTimer = scope.launch { delay((expiry-time).coerceAtLeast(1)); updateAlerts() }

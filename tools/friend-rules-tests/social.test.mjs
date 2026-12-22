@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { before, beforeEach, after, test } from "node:test";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { ref, set, get, update, remove, query, orderByKey, limitToFirst, serverTimestamp } from "firebase/database";
+import { ref, set, get, update, remove, query, orderByChild, limitToLast, orderByKey, limitToFirst, serverTimestamp } from "firebase/database";
 
 const A = "a".repeat(28), B = "b".repeat(28), C = "c".repeat(28);
 const path = (uid, other) => `friendLinks/${uid}/${other}`;
@@ -10,14 +10,14 @@ let env, a, b, c, guest;
 const write = (db, changes) => update(ref(db), changes);
 const read = async (db, key) => (await get(ref(db, key))).val();
 const send = (db, from, to) => {
-  const edge = {sender:from, recipient:to, status:"pending", createdAt:serverTimestamp()};
+  const edge = {sender:from, recipient:to, status:"pending", createdAt:serverTimestamp(), updatedAt:serverTimestamp()};
   return write(db, {
     [path(from,to)]:edge, [path(to,from)]:edge,
     ["friendSends/"+from]:{peer:to, at:serverTimestamp(), count:1, since:serverTimestamp()}
   });
 };
 const accept = (db, edge) => {
-  const next = {...edge, status:"accepted"};
+  const next = {...edge, status:"accepted", updatedAt:serverTimestamp()};
   return write(db, {[path(edge.sender,edge.recipient)]:next,[path(edge.recipient,edge.sender)]:next});
 };
 const block = (db, me, other) => write(db,{
@@ -169,23 +169,26 @@ test("unique exact handles are atomic, immutable and obey blocks",async()=>{
 });
 test("accepted-only multi-device presence, rename, visibility and block revocation",async()=>{
   const key="friendPresence/"+B, session="s".repeat(32);
+  const recent=db=>get(query(ref(db,key),orderByChild("at"),limitToLast(5)));
   const live=device=>set(ref(b,key+"/"+device),{state:"online",at:serverTimestamp()});
   await send(a,A,B);
   await live(session);
-  await assertFails(get(ref(a,key)));
+  await assertFails(recent(a));
   await accept(b,await read(b,path(B,A)));
   await live(A);
   await remove(ref(b,key+"/"+session));
-  assert.equal((await read(a,key))[A].state,"online");
-  await assertFails(get(ref(c,key)));
+  await assertFails(get(ref(a,key)));
+  await assertFails(get(query(ref(a,key),orderByChild("at"),limitToLast(6))));
+  assert.equal((await recent(a)).val()[A].state,"online");
+  await assertFails(recent(c));
   await assertFails(set(ref(c,key+"/"+C),{state:"online",at:serverTimestamp()}));
   await update(ref(b,"friendProfiles/"+B),{displayName:"New player",revision:2});
   await assertFails(update(ref(b,"friendProfiles/"+B),{displayName:"stale",revision:2}));
   assert.equal((await read(a,"friendProfiles/"+B)).displayName,"New player");
   await set(ref(b,"friendPrefs/"+B+"/visible"),false);
-  await assertFails(get(ref(a,key)));
+  await assertFails(recent(a));
   await block(b,B,A);
-  await assertFails(get(ref(a,key)));
+  await assertFails(recent(a));
   await assertFails(get(ref(a,"friendProfiles/"+B)));
   await assertFails(set(ref(a,"friendInvites/"+B+"/"+A),{roomCode:"123456",createdAt:serverTimestamp()}));
 });
@@ -374,4 +377,54 @@ test("an expired recovery or stale host cannot authorize a replacement",async()=
   await set(ref(a,base+"/live"),serverTimestamp());
   await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),invitePath(B)+"/recoverAt"),Date.now()-46000));
   await assertFails(retryAdmission());
+});
+
+test("1000-link fixture keeps roster and newest alerts bounded and private",async()=>{
+  const owner="friendLinks/"+A;
+  const contacts={};
+  for(let i=0;i<1000;i++){
+    const sender=String(i).padStart(28,"b");
+    contacts[sender]={sender,recipient:A,status:"pending",createdAt:1000-i,updatedAt:1000-i};
+  }
+  await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),owner),contacts));
+  const latest=(db,n)=>get(query(ref(db,owner),orderByChild("updatedAt"),limitToLast(n)));
+  const alerts = await latest(a,25);
+  assert.equal(alerts.size,25);
+  assert.equal(Math.min(...Object.values(alerts.val()).map(record=>record.updatedAt)),976);
+  assert.equal((await get(query(ref(a,owner),orderByKey(),limitToFirst(26)))).size,26);
+  await assertFails(latest(a,26));
+  await assertFails(latest(b,25));
+  await assertFails(set(ref(a,"friendPrefs/"+A),"invalid"));
+});
+
+test("a pre-release display name can gain a revision without overwriting it",async()=>{
+  await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),"friendProfiles/"+A),{displayName:"Legacy"}));
+  await update(ref(a,"friendProfiles/"+A),{revision:1,displayName:"Legacy"});
+  assert.deepEqual(await read(a,"friendProfiles/"+A),{revision:1,displayName:"Legacy"});
+  await assertFails(get(ref(b,"friendRequests")));
+});
+
+import {previewMigration} from "./migration.mjs";
+test("offline migration preserves peers and excludes ambiguous, blocked and stale data",()=>{
+  const first="player_"+A, second="user_"+B;
+  const edge={sender:first,recipient:second,status:"accepted"};
+  const legacy={friendProfiles:{[first]:{displayName:"A"},[second]:{displayName:"B"}},
+    friendRequests:{[first+"_"+second]:edge},friendPresence:{[first]:1},friendInvites:{[first]:{[second]:{roomCode:"123456"}}}};
+  const {changes,rejected}=previewMigration(legacy,1234);
+  assert.deepEqual(rejected,[]);
+  assert.equal(Object.keys(changes).length,4);
+  assert.deepEqual(changes[path(first,second)],{...edge,createdAt:1234,updatedAt:1234});
+  assert.deepEqual(changes[path(second,first)],changes[path(first,second)]);
+  assert.equal(legacy.friendProfiles[first].revision,undefined);
+  for (const conflict of [
+    {friendBlocks:{[second]:{[first]:true}}},
+    {friendLinks:{[first]:{[second]:edge}}},
+    {friendRequests:{...legacy.friendRequests,[second+"_"+first]:{sender:second,recipient:first,status:"pending"}}},
+    {friendRequests:{malformed:edge}}
+  ]) {
+    const result=previewMigration({...legacy,...conflict},1234);
+    assert.equal(result.rejected.length,1);
+    assert.equal(result.changes[path(first,second)],undefined);
+    assert.equal(result.changes[path(second,first)],undefined);
+  }
 });

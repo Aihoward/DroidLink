@@ -25,7 +25,7 @@ const ownerOrPeer = "auth != null && ($uid === auth.uid || $peer === auth.uid)";
 const ownOrPeerId = "($uid === auth.uid ? $peer : $uid)";
 const post = after(3);
 const reverse = pair(post,'$peer','$uid');
-const matches = ['sender','recipient','status','createdAt'].map(k=>val(reverse,k)+' === '+val('newData',k)).join(' && ');
+const matches = ['sender','recipient','status','createdAt','updatedAt'].map(k=>val(reverse,k)+' === '+val('newData',k)).join(' && ');
 const sender = val('newData','sender'), recipient = val('newData','recipient');
 const endpoints = '(('+sender+' === $uid && '+recipient+' === $peer) || ('+sender+' === $peer && '+recipient+' === $uid))';
 const sends = at(post,'friendSends','auth.uid');
@@ -83,19 +83,22 @@ export const rules = {
     at:stamp,peer,createdAt:{'.validate':"newData.isNumber()"},
     status:{'.validate':"newData.val() === 'pending' || newData.val() === 'accepted'"},...other
   }},
-  friendPrefs:{$uid:{'.read':self,'.write':self,
+  friendPrefs:{$uid:{'.read':self,'.write':self,'.validate':'newData.hasChildren()',
     $setting:{'.validate':"$setting.matches(/^(visible|requests|invites|quiet|requestAlerts|acceptAlerts|inviteAlerts)$/) && newData.isBoolean()"}
   }},
-  friendLinks:{$uid:{'.read':bounded,$peer:{
+  friendLinks:{$uid:{
+    '.indexOn':['updatedAt'],
+    '.read':"("+bounded+") || ("+self+" && query.orderByChild === 'updatedAt' && query.limitToLast != null && query.limitToLast <= 25)",
+    $peer:{
     '.read':self,
     '.write':ownerOrPeer+" && $uid !== $peer && (newData.exists() || !data.exists() || ("+deletion+"))",
     '.validate':[
-      "newData.hasChildren(['sender','recipient','createdAt','status'])",
+      "newData.hasChildren(['sender','recipient','createdAt','status','updatedAt']) && newData.child('updatedAt').val() === now",
       valid('$uid'),valid('$peer'),endpoints,matches,profile('$uid'),profile('$peer'),
       clear('root','$uid','$peer'),clear(post,'$uid','$peer'),'(('+creation+') || ('+acceptance+'))'
     ].join(' && '),
     sender:{'.validate':'newData.isString()'},recipient:{'.validate':'newData.isString()'},
-    createdAt:{'.validate':'newData.isNumber()'},status:{'.validate':'newData.isString()'},...other
+    createdAt:{'.validate':'newData.isNumber()'},updatedAt:stamp,status:{'.validate':'newData.isString()'},...other
   }}},
   friendBlocks:{$uid:{'.read':bounded,$peer:{
     '.read':self,
@@ -103,7 +106,8 @@ export const rules = {
     '.validate':"newData.val() === true"
   }}},
   friendPresence:{$uid:{
-    '.read':user+" && (auth.uid === $uid || ("+unblocked+" && "+allowed('$uid','visible')+" && "+val(link,'status')+" === 'accepted'))",
+    '.indexOn':['at'],
+    '.read':user+" && query.orderByChild === 'at' && query.limitToLast != null && query.limitToLast <= 5 && (auth.uid === $uid || ("+unblocked+" && "+allowed('$uid','visible')+" && "+val(link,'status')+" === 'accepted'))",
     $connection:{
       '.write':self+" && "+valid('$connection')+" && (!newData.exists() || "+profile('$uid')+")",
       '.validate':"newData.hasChildren(['state','at'])", at:stamp,

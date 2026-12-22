@@ -54,6 +54,17 @@ class FriendsSmokeTest {
         see("FIND PLAYER")
         ui.onNodeWithText("Account").performScrollTo().performClick()
         see("COPY FRIEND ID")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("SIGN OUT"))
+        ui.onNodeWithText("SIGN OUT").performClick()
+        see("Cancel")
+        ui.onNodeWithText("Cancel").performClick()
+        assertEquals(uid, FirebaseAuth.getInstance().uid)
+        ui.activityRule.scenario.recreate()
+        see("FRIENDS")
+        ui.onNodeWithText("FRIENDS").performClick()
+        see("Requests")
+        ui.onNodeWithText("Account").performScrollTo().performClick()
+        see(uid)
         assertEquals(uid, FirebaseAuth.getInstance().uid)
     }
 }

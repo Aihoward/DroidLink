@@ -1,5 +1,6 @@
 package com.droidlink.app
 
+import androidx.core.content.edit
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -103,11 +104,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var menuMusicController: MenuMusicController
     private lateinit var profileStore: LocalProfileStore
     private var friendState by mutableStateOf(FriendState())
-    private val friendsRepository by lazy { FriendsRepository {
+    private val friendsRepository by lazy { FriendsRepository(
+        alertHistory = getSharedPreferences("droid_link_friend_alerts", MODE_PRIVATE)
+    ) {
         if (it.id != friendState.id) {
             if (it.id.isEmpty()) friendsOnly = false
-            getSharedPreferences("droid_link_profile", MODE_PRIVATE).edit()
-                .putBoolean("friends_enabled", it.id.isNotEmpty()).apply()
+            getSharedPreferences("droid_link_profile", MODE_PRIVATE).edit {
+                putBoolean("friends_enabled", it.id.isNotEmpty())
+            }
         }
         friendState = it
     } }
@@ -641,7 +645,7 @@ class MainActivity : ComponentActivity() {
             text = {
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (friendState.id.isEmpty()) {
-                        Text(if (friendState.loading) "Connecting friends…" else "Friends are unavailable. You can still share your room code.")
+                        Text(if (friendState.loading) "Connecting friends…" else "Friends are unavailable. Reconnect before inviting anyone.")
                         if (!friendState.loading) Text("Connect from the Friends tab before hosting.")
                     } else {
                         val accepted = friendState.entries.filter { it.relationship.status == "accepted" }
@@ -788,11 +792,13 @@ class MainActivity : ComponentActivity() {
                 SettingSwitch("Friends by invitation",friendsOnly) { friendsOnly = it }
                 Text(if (friendsOnly) "Only invited friends may join." else "Anyone with the code can join.",color = mutedText,fontSize = 12.sp)
             }
-            Text("ROOM CODE", color = mutedText, fontSize = 12.sp, letterSpacing = 2.sp)
-            Text(hostRoomCode.ifEmpty { "— — — — — —" }, color = neonGreen, fontWeight = FontWeight.Black, fontSize = 38.sp, letterSpacing = 6.sp)
-            if (hostRoomCode.isNotEmpty()) {
-                NeonTextButton("COPY CODE", compact = true) { copyRoomCode() }
-                if (FriendPolicy.protectedCode(hostRoomCode)) NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
+            if (FriendPolicy.protectedCode(hostRoomCode)) {
+                Text("INVITATION ONLY", color = neonGreen, fontWeight = FontWeight.Black)
+                NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
+            } else if (!friendsOnly) {
+                Text("ROOM CODE", color = mutedText, fontSize = 12.sp, letterSpacing = 2.sp)
+                Text(hostRoomCode.ifEmpty { "— — — — — —" }, color = neonGreen, fontWeight = FontWeight.Black, fontSize = 38.sp, letterSpacing = 6.sp)
+                if (hostRoomCode.isNotEmpty()) NeonTextButton("COPY CODE", compact = true) { copyRoomCode() }
             }
             Text(friendlyStatus(hostStatus.ifEmpty { "Ready to start" }), color = Color.White, textAlign = TextAlign.Center)
         }
@@ -1446,7 +1452,8 @@ class MainActivity : ComponentActivity() {
                 return@createRoom
             }
             activeSessionId = code
-            hostRoomCode = code; hostStatus = "Loading TURN credentials..."
+            hostRoomCode = code
+            hostStatus = if (BuildConfig.FRIENDS_LOCAL) "Preparing local connection…" else "Loading TURN credentials..."
             player2Classification = "Unknown"
             controllerBackends.values.forEach(ControllerBackend::close)
             controllerBackends.clear()
@@ -1854,7 +1861,8 @@ class MainActivity : ComponentActivity() {
             }
         } }
         clientRtc.onIceCandidateReady = { candidate -> if (isCurrentSession(generation, code)) firebase.saveIceCandidate(code, slot, "client", candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex) { error -> runOnUiThread { if (!joinSessionState.showsActiveSession) clientStatus = "ICE save error: $error" else Log.w(TAG, "Late P$slot ICE save error ignored after connection: $error") } } else staleSessionCallback("local ICE", generation) }
-        transitionJoinState(JoinSessionState.Negotiating, "preparing PeerConnection", "Loading TURN credentials...")
+        transitionJoinState(JoinSessionState.Negotiating, "preparing PeerConnection",
+            if (BuildConfig.FRIENDS_LOCAL) "Preparing local connection…" else "Loading TURN credentials...")
         clientRtc.createPeerConnection(false, onSuccess = {
             if (!isCurrentSession(generation, code)) { staleSessionCallback("PeerConnection created", generation); return@createPeerConnection }
             firebase.listenForIceCandidates(code, slot, "host", joinSlotOwner(assignment, generation), { c, mid, line -> clientRtc.addIceCandidate(c, mid, line) }, { error -> runOnUiThread { if (!joinSessionState.showsActiveSession) clientStatus = "ICE listen error: $error" else Log.w(TAG, "Late P$slot ICE listener error ignored after connection: $error") } })

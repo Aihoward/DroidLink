@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-private fun FriendButton(text: String, accent: Color, enabled: Boolean = true, modifier: Modifier = Modifier, click: () -> Unit) {
+private fun FriendButton(text: String, accent: Color, enabled: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     OutlinedButton(
         onClick = click, enabled = enabled,
@@ -70,7 +70,7 @@ fun FriendsContent(
     state: FriendState, repo: FriendsRepository, localName: String, accent: Color, panel: Color, muted: Color,
     onHome: () -> Unit, copyId: () -> Unit, onInvite: (FriendInvite) -> Unit
 ) {
-    var tab by remember(state.id) { mutableStateOf(if (state.id.isEmpty()) "Account" else "Friends") }
+    var tab by remember(state.id) { mutableStateOf(if (state.id.isEmpty()) "Account" else state.alertTab) }
     var dialog by remember(state.id) { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var term by remember(state.id) { mutableStateOf("") }
     var handle by remember(state.id) { mutableStateOf("") }
@@ -97,7 +97,7 @@ fun FriendsContent(
     },horizontalAlignment = Alignment.CenterHorizontally) {
         if (state.id.isNotEmpty()) FriendRowActions {
             tabs.forEachIndexed { index,page ->
-                FriendButton(page,if (tab == page) accent else muted,
+                FriendButton(page,if (tab == page) accent else muted, enabled = true,
                     modifier = Modifier.focusRequester(focus[index]).focusProperties {
                         left = focus.getOrNull(index-1) ?: FocusRequester.Cancel
                         right = focus.getOrNull(index+1) ?: FocusRequester.Cancel
@@ -122,7 +122,7 @@ fun FriendsContent(
                         } else {
                             Text(state.profileName, color = Color.White, fontSize = 20.sp,fontWeight = FontWeight.Bold)
                             Text(state.id,color = muted,fontSize = 12.sp)
-                            FriendButton("COPY FRIEND ID",accent,click = copyId)
+                            FriendButton("COPY FRIEND ID",accent,true,click = copyId)
                             if (state.handle.isEmpty()) {
                                 FriendField("Permanent handle",handle,accent) { handle = it.take(21) }
                                 FriendButton("RESERVE HANDLE",accent,ready && FriendPolicy.handle(handle) != null) {
@@ -180,7 +180,7 @@ fun FriendsContent(
                         }
                         Text("Your Friend ID",color = muted)
                         Text(state.id,color = Color.White,fontSize = 13.sp)
-                        FriendButton("COPY MY ID",accent,click = copyId)
+                        FriendButton("COPY MY ID",accent,true,click = copyId)
                     }
                 }
             } else if (tab == "Blocked") {
@@ -192,8 +192,8 @@ fun FriendsContent(
                     }
                 }
                 item { FriendRowActions {
-                    if (state.previousBlocks) FriendButton("PREVIOUS",accent) { repo.turnPage(false,true) }
-                    if (state.moreBlocks) FriendButton("NEXT",accent) { repo.turnPage(true,true) }
+                    if (state.previousBlocks) FriendButton("PREVIOUS",accent,true) { repo.turnPage(false,true) }
+                    if (state.moreBlocks) FriendButton("NEXT",accent,true) { repo.turnPage(true,true) }
                 } }
             } else {
                 if (tab == "Friends") items(state.invites,key = { "invite-"+it.sender }) { invite ->
@@ -240,9 +240,9 @@ fun FriendsContent(
                     }
                 }
                 item { FriendRowActions {
-                    if (state.previousPage) FriendButton("PREVIOUS",accent) { repo.turnPage(false) }
-                    if (state.nextPage) FriendButton("NEXT",accent) { repo.turnPage(true) }
-                    FriendButton("REFRESH",muted) { repo.refresh() }
+                    if (state.previousPage) FriendButton("PREVIOUS",accent,true) { repo.turnPage(false) }
+                    if (state.nextPage) FriendButton("NEXT",accent,true) { repo.turnPage(true) }
+                    FriendButton("REFRESH",muted,true) { repo.refresh() }
                 } }
             }
         }

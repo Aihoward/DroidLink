@@ -95,6 +95,7 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren()",
         "$setting": {
           ".validate": "$setting.matches(/^(visible|requests|invites|quiet|requestAlerts|acceptAlerts|inviteAlerts)$/) && newData.isBoolean()"
         }
@@ -102,11 +103,14 @@
     },
     "friendLinks": {
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid && query.orderByKey && query.limitToFirst != null && query.limitToFirst <= 26",
+        ".indexOn": [
+          "updatedAt"
+        ],
+        ".read": "(auth != null && auth.uid === $uid && query.orderByKey && query.limitToFirst != null && query.limitToFirst <= 26) || (auth != null && auth.uid === $uid && query.orderByChild === 'updatedAt' && query.limitToLast != null && query.limitToLast <= 25)",
         "$peer": {
           ".read": "auth != null && auth.uid === $uid",
           ".write": "auth != null && ($uid === auth.uid || $peer === auth.uid) && $uid !== $peer && (newData.exists() || !data.exists() || (!newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).exists() && !newData.parent().parent().parent().child('friendInvites').child($uid).child($peer).exists() && !newData.parent().parent().parent().child('friendInvites').child($peer).child($uid).exists() && (newData.parent().parent().parent().child('friendBlocks').child(auth.uid).child(($uid === auth.uid ? $peer : $uid)).val() === true || (newData.parent().parent().parent().child('friendRemovals').child(auth.uid).child('at').val() === now && newData.parent().parent().parent().child('friendRemovals').child(auth.uid).child('peer').val() === ($uid === auth.uid ? $peer : $uid) && newData.parent().parent().parent().child('friendRemovals').child(auth.uid).child('createdAt').val() === data.child('createdAt').val() && newData.parent().parent().parent().child('friendRemovals').child(auth.uid).child('status').val() === data.child('status').val()))))",
-          ".validate": "newData.hasChildren(['sender','recipient','createdAt','status']) && $uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && $peer.matches(/^[A-Za-z0-9_-]{20,128}$/) && ((newData.child('sender').val() === $uid && newData.child('recipient').val() === $peer) || (newData.child('sender').val() === $peer && newData.child('recipient').val() === $uid)) && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('sender').val() === newData.child('sender').val() && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('recipient').val() === newData.child('recipient').val() && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('status').val() === newData.child('status').val() && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('createdAt').val() === newData.child('createdAt').val() && root.child('friendProfiles').child($uid).exists() && root.child('friendProfiles').child($peer).exists() && !root.child('friendBlocks').child($uid).child($peer).exists() && !root.child('friendBlocks').child($peer).child($uid).exists() && !newData.parent().parent().parent().child('friendBlocks').child($uid).child($peer).exists() && !newData.parent().parent().parent().child('friendBlocks').child($peer).child($uid).exists() && ((!data.exists() && newData.child('sender').val() === auth.uid && newData.child('status').val() === 'pending' && newData.child('createdAt').val() === now && root.child('friendPrefs').child(newData.child('recipient').val()).child('requests').val() !== false && newData.parent().parent().parent().child('friendSends').child(auth.uid).child('peer').val() === newData.child('recipient').val() && newData.parent().parent().parent().child('friendSends').child(auth.uid).child('at').val() === now && (!root.child('friendSends').child(auth.uid).exists() || root.child('friendSends').child(auth.uid).child('at').val() <= now - 60000)) || (data.child('status').val() === 'pending' && newData.child('status').val() === 'accepted' && newData.child('recipient').val() === auth.uid && data.child('sender').val() === newData.child('sender').val() && data.child('recipient').val() === newData.child('recipient').val() && data.child('createdAt').val() === newData.child('createdAt').val()))",
+          ".validate": "newData.hasChildren(['sender','recipient','createdAt','status','updatedAt']) && newData.child('updatedAt').val() === now && $uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && $peer.matches(/^[A-Za-z0-9_-]{20,128}$/) && ((newData.child('sender').val() === $uid && newData.child('recipient').val() === $peer) || (newData.child('sender').val() === $peer && newData.child('recipient').val() === $uid)) && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('sender').val() === newData.child('sender').val() && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('recipient').val() === newData.child('recipient').val() && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('status').val() === newData.child('status').val() && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('createdAt').val() === newData.child('createdAt').val() && newData.parent().parent().parent().child('friendLinks').child($peer).child($uid).child('updatedAt').val() === newData.child('updatedAt').val() && root.child('friendProfiles').child($uid).exists() && root.child('friendProfiles').child($peer).exists() && !root.child('friendBlocks').child($uid).child($peer).exists() && !root.child('friendBlocks').child($peer).child($uid).exists() && !newData.parent().parent().parent().child('friendBlocks').child($uid).child($peer).exists() && !newData.parent().parent().parent().child('friendBlocks').child($peer).child($uid).exists() && ((!data.exists() && newData.child('sender').val() === auth.uid && newData.child('status').val() === 'pending' && newData.child('createdAt').val() === now && root.child('friendPrefs').child(newData.child('recipient').val()).child('requests').val() !== false && newData.parent().parent().parent().child('friendSends').child(auth.uid).child('peer').val() === newData.child('recipient').val() && newData.parent().parent().parent().child('friendSends').child(auth.uid).child('at').val() === now && (!root.child('friendSends').child(auth.uid).exists() || root.child('friendSends').child(auth.uid).child('at').val() <= now - 60000)) || (data.child('status').val() === 'pending' && newData.child('status').val() === 'accepted' && newData.child('recipient').val() === auth.uid && data.child('sender').val() === newData.child('sender').val() && data.child('recipient').val() === newData.child('recipient').val() && data.child('createdAt').val() === newData.child('createdAt').val()))",
           "sender": {
             ".validate": "newData.isString()"
           },
@@ -115,6 +119,9 @@
           },
           "createdAt": {
             ".validate": "newData.isNumber()"
+          },
+          "updatedAt": {
+            ".validate": "newData.val() === now"
           },
           "status": {
             ".validate": "newData.isString()"
@@ -137,7 +144,10 @@
     },
     "friendPresence": {
       "$uid": {
-        ".read": "auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && (auth.uid === $uid || (!root.child('friendBlocks').child(auth.uid).child($uid).exists() && !root.child('friendBlocks').child($uid).child(auth.uid).exists() && root.child('friendPrefs').child($uid).child('visible').val() !== false && root.child('friendLinks').child(auth.uid).child($uid).child('status').val() === 'accepted'))",
+        ".indexOn": [
+          "at"
+        ],
+        ".read": "auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && query.orderByChild === 'at' && query.limitToLast != null && query.limitToLast <= 5 && (auth.uid === $uid || (!root.child('friendBlocks').child(auth.uid).child($uid).exists() && !root.child('friendBlocks').child($uid).child(auth.uid).exists() && root.child('friendPrefs').child($uid).child('visible').val() !== false && root.child('friendLinks').child(auth.uid).child($uid).child('status').val() === 'accepted'))",
         "$connection": {
           ".write": "auth != null && auth.uid === $uid && $connection.matches(/^[A-Za-z0-9_-]{20,128}$/) && (!newData.exists() || root.child('friendProfiles').child($uid).exists())",
           ".validate": "newData.hasChildren(['state','at'])",

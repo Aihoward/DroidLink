@@ -27,6 +27,16 @@ class FriendPolicyTest {
         assertEquals(self, edge.other(other))
     }
 
+    @Test fun localBuildSkipsRelayAndSeparatesGuestCodes() {
+        assertTrue(BuildConfig.FRIENDS_LOCAL)
+        assertTrue(FriendPolicy.protectedCode("012345"))
+        assertFalse(FriendPolicy.protectedCode("123456"))
+        assertFalse(FriendPolicy.protectedCode("01234/"))
+        var local = false
+        TurnServerManager.fetchIceServers { local = it.getOrThrow().isEmpty() }
+        assertTrue(local)
+    }
+
     @Test fun handlesAreExactAndDoNotChangeCaseSensitiveIds() {
         assertEquals("@pilot_3", FriendPolicy.lookup(" @Pilot_3 "))
         assertEquals(self.uppercase(), FriendPolicy.lookup(self.uppercase()))

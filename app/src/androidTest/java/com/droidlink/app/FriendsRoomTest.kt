@@ -85,6 +85,11 @@ class FriendsRoomTest {
                 eventually("request") { host.entries.any { it.relationship.sender == guest.id } && !guest.loading }
                 a.accept(host.entries.single { it.relationship.sender == guest.id }.relationship)
                 eventually("available friend") { !host.loading && host.entries.any { it.available } }
+                // Disconnect only the isolated visitor SDK. The host remains connected.
+                database.goOffline()
+                eventually("offline presence") { !guest.connected && host.entries.none { it.online } }
+                database.goOnline()
+                eventually("reconnected guest") { guest.connected && host.entries.any { it.available } }
                 val metadata = MultiplayerParticipantMetadata("4.1",1,"Host")
                 val created = CompletableDeferred<String>()
                 manager.createRoom(metadata,{created.complete(it)},{created.completeExceptionally(Exception(it))},true)
@@ -126,6 +131,10 @@ class FriendsRoomTest {
                 admission.release(code,replacement)
                 withTimeout(8_000) {
                     while (claims.child("2").get().await().exists()) delay(100)
+                }
+                withTimeout(8_000) {
+                    val seat = database.getReference("friendSeats/${guest.id}")
+                    while (seat.get().await().exists()) delay(100)
                 }
                 eventually("invite consumed") { guest.invites.isEmpty() }
             } finally {
