@@ -114,8 +114,10 @@ fun FriendsContent(
             if (tab == "Account") {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("FRIENDS  /  LOCAL TEST", color = accent, fontWeight = FontWeight.Black)
-                        Text("Use test credentials only. This build connects to local Firebase emulators.",color = muted)
+                        Text(if (BuildConfig.SPARK_PILOT) "FRIENDS  /  DEVICE TEST" else "FRIENDS  /  LOCAL TEST", color = accent, fontWeight = FontWeight.Black)
+                        Text(if (BuildConfig.SPARK_PILOT)
+                            "Private test on Firebase Spark. Use the same test app on both devices. For gameplay, connect to the same Wi-Fi."
+                        else "Use test credentials only. This build connects to local Firebase emulators.",color = muted)
                         if (state.id.isEmpty()) {
                             Text("Connect to get a Friend ID or sign in to recover an existing one.", color = Color.White)
                             FriendButton("CONNECT FRIENDS",accent,!state.loading) { repo.start(localName) }

@@ -417,7 +417,7 @@ class MainActivity : ComponentActivity() {
             localDisplayName = profile.displayName
             if (profile.hasCustomAvatar) profileAvatar = profileStore.loadAvatarBitmap()?.asImageBitmap()
         }
-        if (BuildConfig.FRIENDS_LOCAL && getSharedPreferences("droid_link_profile", MODE_PRIVATE).getBoolean("friends_enabled", false)) friendsRepository.start(localDisplayName, restoreOnly = true)
+        if (BuildConfig.FRIENDS_ENABLED && getSharedPreferences("droid_link_profile", MODE_PRIVATE).getBoolean("friends_enabled", false)) friendsRepository.start(localDisplayName, restoreOnly = true)
         enableImmersiveMode()
         ContextCompat.registerReceiver(this, projectionReadyReceiver, IntentFilter(ScreenCaptureService.ACTION_READY), ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -484,7 +484,7 @@ class MainActivity : ComponentActivity() {
                     if (showIntroAnimation) delay(1_150L)
                     introVisible = false
                 }
-                if (BuildConfig.FRIENDS_LOCAL) {
+                if (BuildConfig.FRIENDS_ENABLED) {
                     val idle = mode == "menu" && !sessionActive && !sessionStarting && !introVisible && !onboardingVisible
                     val activity = FriendPolicy.sessionStatus(mode, sessionActive, hostRoomCode.isNotEmpty(), sessionStarting, idle)
                     val showList = (idle && mainPage == "friends") || friendInvitePicker
@@ -613,7 +613,7 @@ class MainActivity : ComponentActivity() {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             NavButton("HOME", mainPage == "home") { mainPage = "home" }
-            if (BuildConfig.FRIENDS_LOCAL) NavButton(if (friendState.alert.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
+            if (BuildConfig.FRIENDS_ENABLED) NavButton(if (friendState.alert.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
             NavButton("STATS", mainPage == "stats") { mainPage = "stats" }
             NavButton("ABOUT", mainPage == "about") { mainPage = "about" }
         }
@@ -788,7 +788,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun HostScreen(onStart: () -> Unit, onBack: () -> Unit) = ScreenFrame("DROID LINK HOST", onBack) {
         StatusCard {
-            if (BuildConfig.FRIENDS_LOCAL && friendState.id.isNotEmpty() && !sessionStarting && hostRoomCode.isEmpty()) {
+            if (BuildConfig.FRIENDS_ENABLED && friendState.id.isNotEmpty() && !sessionStarting && hostRoomCode.isEmpty()) {
                 SettingSwitch("Friends by invitation",friendsOnly) { friendsOnly = it }
                 Text(if (friendsOnly) "Only invited friends may join." else "Anyone with the code can join.",color = mutedText,fontSize = 12.sp)
             }
@@ -1453,7 +1453,7 @@ class MainActivity : ComponentActivity() {
             }
             activeSessionId = code
             hostRoomCode = code
-            hostStatus = if (BuildConfig.FRIENDS_LOCAL) "Preparing local connection…" else "Loading TURN credentials..."
+            hostStatus = if (BuildConfig.FRIENDS_ENABLED) "Preparing local connection…" else "Loading TURN credentials..."
             player2Classification = "Unknown"
             controllerBackends.values.forEach(ControllerBackend::close)
             controllerBackends.clear()
@@ -1862,7 +1862,7 @@ class MainActivity : ComponentActivity() {
         } }
         clientRtc.onIceCandidateReady = { candidate -> if (isCurrentSession(generation, code)) firebase.saveIceCandidate(code, slot, "client", candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex) { error -> runOnUiThread { if (!joinSessionState.showsActiveSession) clientStatus = "ICE save error: $error" else Log.w(TAG, "Late P$slot ICE save error ignored after connection: $error") } } else staleSessionCallback("local ICE", generation) }
         transitionJoinState(JoinSessionState.Negotiating, "preparing PeerConnection",
-            if (BuildConfig.FRIENDS_LOCAL) "Preparing local connection…" else "Loading TURN credentials...")
+            if (BuildConfig.FRIENDS_ENABLED) "Preparing local connection…" else "Loading TURN credentials...")
         clientRtc.createPeerConnection(false, onSuccess = {
             if (!isCurrentSession(generation, code)) { staleSessionCallback("PeerConnection created", generation); return@createPeerConnection }
             firebase.listenForIceCandidates(code, slot, "host", joinSlotOwner(assignment, generation), { c, mid, line -> clientRtc.addIceCandidate(c, mid, line) }, { error -> runOnUiThread { if (!joinSessionState.showsActiveSession) clientStatus = "ICE listen error: $error" else Log.w(TAG, "Late P$slot ICE listener error ignored after connection: $error") } })

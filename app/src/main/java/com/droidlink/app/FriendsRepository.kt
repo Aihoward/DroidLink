@@ -50,7 +50,7 @@ class FriendsRepository(
     private fun status(message: String) = publish(state.copy(status = message))
 
     private fun command(failure: String, needsUser: Boolean = true, work: suspend () -> String) {
-        if (!BuildConfig.FRIENDS_LOCAL || closed || state.loading) return
+        if (!BuildConfig.FRIENDS_ENABLED || closed || state.loading) return
         if (needsUser && (me.isEmpty() || auth.currentUser?.uid != me || !state.connected))
             return status("Reconnect to Friends and try again.")
         val epoch = generation
@@ -72,7 +72,7 @@ class FriendsRepository(
     }
 
     fun start(displayName: String, restoreOnly: Boolean = false) {
-        if (!BuildConfig.FRIENDS_LOCAL || me.isNotEmpty() || closed) return
+        if (!BuildConfig.FRIENDS_ENABLED || me.isNotEmpty() || closed) return
         if (restoreOnly && auth.currentUser == null) return
         command("Friends unavailable. Room codes still work.", false) {
             val user = auth.currentUser ?: requireNotNull(auth.signInAnonymously().await().user)
@@ -144,7 +144,8 @@ class FriendsRepository(
     private suspend fun verificationMessage(user: FirebaseUser): String {
         return try {
             user.sendEmailVerification().await()
-            "Account linked. Check the local Auth emulator for your verification link."
+            if (BuildConfig.FRIENDS_LOCAL) "Account linked. Check the local Auth emulator for your verification link."
+            else "Account linked. Check your email for a verification link."
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { "Account linked. Retry verification." }
     }
@@ -162,11 +163,12 @@ class FriendsRepository(
 
     fun resetPassword(email: String) = command("Check the address and retry.", false) {
         auth.sendPasswordResetEmail(email.trim()).await()
-        "For a registered address, check the Auth emulator for a reset link."
+        if (BuildConfig.FRIENDS_LOCAL) "For a registered address, check the Auth emulator for a reset link."
+        else "If registered, check your email for a password reset link."
     }
 
     fun signOut() {
-        if (closed || !BuildConfig.FRIENDS_LOCAL || state.loading || !menu) return
+        if (closed || !BuildConfig.FRIENDS_ENABLED || state.loading || !menu) return
         clear()
         auth.signOut()
         publish(FriendState(status = "Signed out of Friends. Local profile retained."))

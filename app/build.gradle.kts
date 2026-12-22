@@ -39,14 +39,31 @@ android {
         // No production Friends traffic until the staged rules have been reviewed.
         debug {
             buildConfigField("boolean", "FRIENDS_LOCAL", "true")
+            buildConfigField("boolean", "FRIENDS_ENABLED", "true")
+            buildConfigField("boolean", "SPARK_PILOT", "false")
         }
 
         release {
             buildConfigField("boolean", "FRIENDS_LOCAL", "false")
+            buildConfigField("boolean", "FRIENDS_ENABLED", "false")
+            buildConfigField("boolean", "SPARK_PILOT", "false")
             signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false
             }
+        }
+
+        // Private device test only. A distinct package keeps Stable and its saved data intact.
+        create("sparkPilot") {
+            applicationIdSuffix = ".friends"
+            versionNameSuffix = "-friends"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "FRIENDS_LOCAL", "false")
+            buildConfigField("boolean", "FRIENDS_ENABLED", "true")
+            buildConfigField("boolean", "SPARK_PILOT", "true")
+            optimization { enable = false }
         }
     }
     compileOptions {
@@ -84,3 +101,17 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
+// Never assemble a device-test APK using inherited production Firebase resources.
+val pilotConfig = layout.projectDirectory.file("src/sparkPilot/res/values/firebase_config.xml")
+val verifyPilotConfig by tasks.registering {
+    val config = pilotConfig.asFile
+    inputs.file(config)
+    doLast {
+        val xml = config.readText()
+        check(xml.contains(">droidlink-friends-test</string>") &&
+            xml.contains(">https://droidlink-friends-test-default-rtdb.firebaseio.com</string>") &&
+            !xml.contains("droidlink-4142e")) { "Invalid Friends test project" }
+    }
+}
+tasks.matching { it.name == "preSparkPilotBuild" }.configureEach { dependsOn(verifyPilotConfig) }

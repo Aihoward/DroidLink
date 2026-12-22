@@ -11,7 +11,7 @@ object FriendPolicy {
     const val INVITE_TTL_MS = 120_000L
     const val DAY_MS = 86_400_000L
     const val MAX_REQUESTS = 20
-    fun protectedCode(code: String) = BuildConfig.FRIENDS_LOCAL && code.startsWith("0") && SessionSecurityPolicy.validRoomCode(code)
+    fun protectedCode(code: String) = BuildConfig.FRIENDS_ENABLED && code.startsWith("0") && SessionSecurityPolicy.validRoomCode(code)
     fun validId(id: String) = idPattern.matches(id)
     fun requestKey(sender: String, recipient: String) =
         if (sender < recipient) "$sender:$recipient" else "$recipient:$sender"
