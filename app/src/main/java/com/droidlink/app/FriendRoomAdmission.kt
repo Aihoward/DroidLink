@@ -181,7 +181,9 @@ internal class FriendRoomAdmission(
         val claim = rooms.child(code).child("claims/${assignment.playerSlot}")
         SeatKeeper(scope,claim) { keeper ->
             val at = (root.child(path).get().await().child("createdAt").value as Number).toLong()
-            claim.setValue(claimFor(id,assignment.joinerId,at,metadata)).await()
+            // After a very short drop the server may not have removed the claim at all.
+            if (claim.child("joinerId").get().await().value != assignment.joinerId)
+                claim.setValue(claimFor(id,assignment.joinerId,at,metadata)).await()
             // The player may have left while this was in flight.
             if (keeper.closed) removeOwned(claim,assignment.joinerId) {}
             else claim.onDisconnect().removeValue().await()

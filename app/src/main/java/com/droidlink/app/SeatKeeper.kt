@@ -8,6 +8,9 @@ import kotlinx.coroutines.*
  * Sits this player back down in the same seat after a dropped signaling connection.
  * The SDK reports the loss while it is still offline, so restoring has to be retried.
  * Start it only after the server has confirmed the claim.
+ *
+ * [restore] must be safe to repeat, and must register the disconnect cleanup even when the seat turns
+ * out to be still ours. Otherwise a later crash would leave the seat occupied.
  */
 internal class SeatKeeper(
     private val scope: CoroutineScope,
@@ -16,13 +19,11 @@ internal class SeatKeeper(
 ) {
     var closed = false
         private set
-    // True from the start: the connection can drop before the first event arrives.
-    private var held = true
     private var lostWhileRestoring = false
     private var attached = false
     private var job: Job? = null
     private val listener = object : ValueEventListener {
-        override fun onDataChange(snapshot: DataSnapshot) { if (snapshot.exists()) held = true else lost() }
+        override fun onDataChange(snapshot: DataSnapshot) { if (!snapshot.exists()) lost() }
         // While a private host is also offline, the rules hide the empty seat. Treat that as lost.
         override fun onCancelled(error: DatabaseError) { attached = false; lost() }
     }
@@ -41,13 +42,10 @@ internal class SeatKeeper(
     }
 
     private fun lost() {
-        held = false
         lostWhileRestoring = true
         if (closed || job?.isActive == true) return
         job = scope.launch {
             repeat(ATTEMPTS) {
-                // The server may show the seat as still ours, for example after a stale first event.
-                if (held) return@launch
                 lostWhileRestoring = false
                 try {
                     // Offline answers come from a local cache and cannot show whether the room still exists.

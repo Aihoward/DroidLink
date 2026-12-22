@@ -48,6 +48,11 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+          # Including this file gives the job its own cache, with the Android test libraries.
+          cache-dependency-path: |
+            **/*.gradle*
+            gradle/**
+            .github/workflows/v41-beta-check.yml
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -70,8 +75,12 @@ jobs:
       - name: Build the local-emulator test app
         run: |
           chmod +x gradlew
-          # One retry covers a dependency download that fails for a moment.
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest || (sleep 20; ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)
+          # Maven sometimes rate-limits hosted runners.
+          for wait in 30 60 120 0; do
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest && exit 0
+            sleep $wait
+          done
+          exit 1
       # The test app talks only to loopback Firebase emulators. It is never uploaded or published.
       - name: Test Friends and room seats on Android 14
         uses: reactivecircus/android-emulator-runner@v2
