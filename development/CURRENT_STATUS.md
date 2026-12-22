@@ -1,12 +1,13 @@
 # Current status
 
-Updated 22 December 2026, Claude takeover session.
+Updated 22 December 2026, RC1 test-handoff continuation.
 
 | Item | Value |
 | --- | --- |
 | Working branch | `feat/v4.1-takeover`, pushed to GitHub |
 | Last code commit | `32a4f69`. Documentation commits may follow it. |
 | CI at that commit | All three jobs passed, compiled against the real API 37 SDK |
+| Reviewed branch checkpoint | `4e2f655` (five commits ahead of `32a4f69`; no app source, database rules or version changes). All three CI jobs passed, including unsigned packaging and signing-checker tests. |
 | PR #16 | Unchanged, still a draft at `a4abba7`. This branch contains all of it. |
 | Release state | Pre-release `v4.1-rc1` is published for device testing. 4.0 is still Latest. |
 
@@ -36,13 +37,18 @@ Do not continue there. This branch replaces it.
 
 ## Blocker, needs the owner
 
-Testing on real devices with real video, audio, controllers and a second player. No device has run 4.1 yet.
+Testing on real devices with real video, audio, controllers and a second player. On 22 December the owner confirmed RC1 has not been installed/tested on the Odin 3 with a second device and requested that RC1 remain unchanged. No hardware test results have been supplied. Keep every unrun item open.
 
 ## Next action
 
-1. Owner installs `v4.1-rc1` over 4.0 on their own device and checks that the profile and settings are kept.
+1. If 4.0 is still installed, record profile/settings and the comparable 4.0 gameplay/latency baseline first when a second device is available. Then install the existing `v4.1-rc1` over 4.0, without uninstalling or clearing data, and verify profile/settings retention.
 2. Owner and a remote tester follow `development/v4.1/TESTER_GUIDE.md`. This also covers step 7 of
    `development/v4.1/FIREBASE_SETUP.md`. The longer list is in `development/TEST_RESULTS.md`.
-3. Fix what they find. Publish the normal 4.1 release only after testing passes and the owner approves.
+3. Return the numbered results in the tester guide, then complete the remaining manual and latency matrix in `DROIDLINK_4.1_MANUAL_TEST_CHECKLIST.md` and `development/TEST_RESULTS.md`. Investigate reproducible failures before altering code; rerun affected checks on any new candidate.
+4. Publish the normal 4.1 release only after testing passes and the owner approves. Keep 4.0 Latest until then.
 
 This chat's GitHub access cannot create or edit releases. The owner publishes and uploads files on github.com.
+
+## Resume safeguard
+
+The current session found a separate, older dirty local `master` snapshot at `ed03c0d` (4.0 baseline plus earlier 4.1 work); it was not changed or used as a development base. Direct cloning from GitHub was unavailable due to this environment's TLS trust error, so the newer remote checkpoint, diff and CI were inspected through GitHub. On a machine with the current takeover checkout, run `git status -sb` and `git log --oneline -15` before any code work. Do not apply the stale local changes or repeat finished milestones. No source, signing, release, backend or billing changes were made in the RC1 handoff session.
