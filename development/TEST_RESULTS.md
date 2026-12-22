@@ -1,5 +1,18 @@
 # Test results
 
+## RC1 checkpoint review, 22 December 2026
+
+The remote branch checkpoint `4e2f655` is five commits ahead of `32a4f69`; the intervening diff is documentation, release tooling, workflow and ignore changes only. Reviewed [GitHub Actions run 43](https://github.com/Aihoward/DroidLink/actions/runs/51183469481) for that checkpoint and [run 38](https://github.com/Aihoward/DroidLink/actions/runs/51083671027) for the original code commit.
+
+| Check | Observed in run 43 |
+| --- | --- |
+| Android source unit test / release lint / release Kotlin compile | Job and step succeeded (API 37.0 listed in SDK logs) |
+| Unsigned packaging and release checker | Job and step succeeded; verifies 4.0 certificate/version and rejects incorrect version and unsigned APK |
+| Firebase Auth / rules emulators | 41 tests, 41 passed, 0 failures |
+| Android 14 emulator | 1 UI test + 5 room tests passed; 3 additional UI repetitions passed |
+
+These are existing hosted results reviewed in this session, not new local runs. No actual video, audio, input or live social tests were performed in this session. The owner confirmed real-device testing has not started. RC1 remains unchanged. Do not infer hardware success from CI. Use [TESTER_GUIDE.md](v4.1/TESTER_GUIDE.md) to return results and leave all unrun items open.
+
 ## GitHub CI at `32a4f69`, 22 December 2026
 
 | Check | Result |
