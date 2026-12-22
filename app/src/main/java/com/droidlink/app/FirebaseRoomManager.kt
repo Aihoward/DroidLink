@@ -19,7 +19,7 @@ class FirebaseRoomManager {
     // Firebase's checked-in Android resources already specify the same database
     // URL. Use the configured instance so staging Auth, friends and rooms
     // cannot accidentally point to different projects.
-    private val rooms = FirebaseDatabase.getInstance().getReference("rooms")
+    private val rooms = DroidLinkFirebase.database.getReference("rooms")
     private val valueListeners = mutableListOf<ValueRegistration>()
     private val childListeners = mutableListOf<ChildRegistration>()
     private val claimDisconnects = mutableMapOf<String, OnDisconnect>()

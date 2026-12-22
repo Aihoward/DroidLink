@@ -18,6 +18,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -74,13 +77,18 @@ fun FriendsContent(
     var email by remember(state.id) { mutableStateOf("") }
     var password by remember(state.id,tab) { mutableStateOf("") }
     val list = rememberLazyListState()
-    val first = remember { FocusRequester() }
+    val tabs = remember { listOf("Friends","Requests","Add","Blocked","Account") }
+    val focus = remember { tabs.map { FocusRequester() } }
+    val input = LocalInputModeManager.current
     val ready = state.connected && !state.loading
     val back = { if (tab != "Friends" && state.id.isNotEmpty()) tab = "Friends" else onHome() }
     BackHandler(enabled = dialog == null) { back() }
     LaunchedEffect(tab, state.id) {
         list.scrollToItem(0)
-        if (state.id.isNotEmpty()) first.requestFocus()
+        if (state.id.isNotEmpty()) {
+            input.requestInputMode(InputMode.Keyboard)
+            focus[tabs.indexOf(tab)].requestFocus()
+        }
     }
     Column(Modifier.fillMaxSize().onPreviewKeyEvent {
         val event = it.nativeKeyEvent
@@ -88,9 +96,12 @@ fun FriendsContent(
         else { if (event.action == KeyEvent.ACTION_UP) back(); true }
     },horizontalAlignment = Alignment.CenterHorizontally) {
         if (state.id.isNotEmpty()) FriendRowActions {
-            listOf("Friends","Requests","Add","Blocked","Account").forEach { page ->
+            tabs.forEachIndexed { index,page ->
                 FriendButton(page,if (tab == page) accent else muted,
-                    modifier = if (page == tab) Modifier.focusRequester(first) else Modifier) { tab = page }
+                    modifier = Modifier.focusRequester(focus[index]).focusProperties {
+                        left = focus.getOrNull(index-1) ?: FocusRequester.Cancel
+                        right = focus.getOrNull(index+1) ?: FocusRequester.Cancel
+                    }) { tab = page }
             }
         }
         if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = accent)

@@ -12,7 +12,7 @@ import java.util.UUID
 /** One owner per activity. Release cannot initialize any social SDK through this repository. */
 class FriendsRepository(private val onState: (FriendState) -> Unit) {
     private val auth by lazy { FirebaseAuth.getInstance() }
-    private val db by lazy { FirebaseDatabase.getInstance() }
+    private val db by lazy { DroidLinkFirebase.database }
     private val root get() = db.reference
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val subscriptions = mutableMapOf<String, Pair<Query, ValueEventListener>>()

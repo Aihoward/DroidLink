@@ -1,0 +1,55 @@
+package com.droidlink.app
+
+import android.content.pm.ActivityInfo
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.input.key.Key
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class FriendsSmokeTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun see(label: String) {
+        ui.waitUntil(20_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun localOnlyConnectAndNavigate() {
+        check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
+        ui.waitUntil(15_000) {
+            ui.onAllNodesWithText("SKIP").fetchSemanticsNodes().isNotEmpty() ||
+                ui.onAllNodesWithText("FRIENDS").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (ui.onAllNodesWithText("SKIP").fetchSemanticsNodes().isNotEmpty()) ui.onNodeWithText("SKIP").performClick()
+        see("FRIENDS")
+        ui.onNodeWithText("FRIENDS").performClick()
+        if (FirebaseAuth.getInstance().currentUser == null) {
+            see("CONNECT FRIENDS")
+            ui.onNodeWithText("CONNECT FRIENDS").performScrollTo().performClick()
+        }
+        see("Requests")
+        val uid = requireNotNull(FirebaseAuth.getInstance().uid)
+        ui.onNodeWithText("Add").performScrollTo().performClick()
+        see("FIND PLAYER")
+        ui.onNodeWithText("Friend ID or @handle").performTextInput("@pilot")
+        ui.onNodeWithText("FIND PLAYER").assertIsEnabled()
+        ui.runOnUiThread { ui.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        ui.waitUntil(10_000) { ui.activity.resources.configuration.screenWidthDp > ui.activity.resources.configuration.screenHeightDp }
+        ui.onNodeWithText("Requests").performScrollTo().performClick()
+        see("No pending requests on this page.")
+        ui.onNodeWithText("Requests").performKeyInput { pressKey(Key.DirectionRight) }
+        ui.onNodeWithText("Add").assertIsFocused()
+        ui.onNodeWithText("Add").performKeyInput { pressKey(Key.DirectionCenter) }
+        see("FIND PLAYER")
+        ui.onNodeWithText("Account").performScrollTo().performClick()
+        see("COPY FRIEND ID")
+        assertEquals(uid, FirebaseAuth.getInstance().uid)
+    }
+}
