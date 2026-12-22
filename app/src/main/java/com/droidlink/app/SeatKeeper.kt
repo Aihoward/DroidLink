@@ -42,15 +42,32 @@ internal class SeatKeeper(
         job = scope.launch {
             repeat(ATTEMPTS) {
                 try {
+                    // Offline answers come from a local cache and cannot show whether the room still exists.
+                    awaitConnection()
                     restore(this@SeatKeeper)
+                    if (closed) return@launch
                     Log.w("DroidLink", "CLAIM_RESTORED: attempt=${it + 1}")
                     start()
                     return@launch
                 } catch (e: CancellationException) { throw e }
-                catch (_: Exception) { delay(RETRY_MS) }
+                catch (e: Exception) {
+                    Log.w("DroidLink", "CLAIM_RESTORE_RETRY: attempt=${it + 1} reason=${e.message}")
+                    delay(RETRY_MS)
+                }
             }
             Log.w("DroidLink", "CLAIM_NOT_RESTORED")
         }
+    }
+
+    private suspend fun awaitConnection() {
+        val connected = CompletableDeferred<Unit>()
+        val ref = claim.database.getReference(".info/connected")
+        val watch = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) { if (snapshot.value == true) connected.complete(Unit) }
+            override fun onCancelled(error: DatabaseError) { connected.completeExceptionally(error.toException()) }
+        }
+        ref.addValueEventListener(watch)
+        try { connected.await() } finally { ref.removeEventListener(watch) }
     }
 
     private companion object {

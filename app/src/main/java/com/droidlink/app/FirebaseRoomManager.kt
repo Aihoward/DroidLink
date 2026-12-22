@@ -169,8 +169,14 @@ class FirebaseRoomManager {
         val claim = rooms.child(code).child("claims").child(assignment.playerSlot.toString())
         val keeper = SeatKeeper(scope, claim) { keeper ->
             // A closed room must stay closed. Writing a claim would bring back an empty shell of it.
-            if (!rooms.child(code).child("createdAt").get().await().exists()) { keeper.stop(); return@SeatKeeper }
-            if (!writeClaim(claim, assignment, metadata)) { keeper.stop(); return@SeatKeeper }
+            if (!rooms.child(code).child("createdAt").get().await().exists()) {
+                Log.w(TAG, "P${assignment.playerSlot} CLAIM_NOT_RESTORED: room closed")
+                return@SeatKeeper keeper.stop()
+            }
+            if (!writeClaim(claim, assignment, metadata)) {
+                Log.w(TAG, "P${assignment.playerSlot} CLAIM_NOT_RESTORED: seat taken")
+                return@SeatKeeper keeper.stop()
+            }
             // The player may have left while this was in flight.
             if (keeper.closed) { claim.removeValue(); return@SeatKeeper }
             val disconnect = claim.onDisconnect()

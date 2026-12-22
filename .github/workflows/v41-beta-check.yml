@@ -82,6 +82,7 @@ jobs:
             adb reverse tcp:9099 tcp:9099 &&
             npx --yes firebase-tools@16.0.1 emulators:exec --only database,auth --project demo-droidlink
             "./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.droidlink.app.FriendsRoomTest,com.droidlink.app.FriendsSmokeTest"
+            || (adb logcat -d -s DroidLink:V RepoOperation:V | tail -80; exit 1)
   firebase-rules:
     runs-on: ubuntu-24.04
     steps:
