@@ -1,6 +1,6 @@
 # Test results
 
-## GitHub CI at `9473add`, 22 December 2026
+## GitHub CI at `41cfeaf`, 22 December 2026
 
 | Check | Result |
 | --- | --- |
@@ -8,10 +8,11 @@
 | Release lint | Passed |
 | Unit tests (145) | Passed |
 | Firebase rules and sign-in, local emulators | 41 of 41 passed |
-| Android 14 emulator with real Firebase SDK | 4 of 4 passed |
+| Android 14 emulator with real Firebase SDK | 5 of 5 passed |
 
 The Android tests cut the real connection and check that a guest seat returns after six separate drops and 20 rapid ones, a private seat returns,
 a private room survives its host dropping, and a player who leaves on purpose does not reappear.
+They also connect Friends 12 times in a row while a signed-out room-code connection is open.
 They use placeholder signaling: **no video, audio or controller data was sent.**
 
 **Not run:** a signed or packaged release APK, any physical device, Friends on live Firebase, latency measurement.
