@@ -2,7 +2,8 @@
 
 > **Current process, 22 December 2026**
 > 1. On the owner's Mac, run `bash tools/build-signed-release.sh`. It checks the key, builds, signs and verifies the APK
->    in `release-output/`. The owner types the password. Never put it in chat, Git or logs.
+>    in `release-output/`. The password comes from the
+>    owner's macOS Keychain, or the owner types it. Never put it in chat, Git or logs.
 > 2. Run `bash tools/build-signed-release.sh install` to update a plugged-in phone without losing data.
 > 3. With the owner's approval, publish a GitHub **pre-release** with `PRERELEASE_NOTES.md` and test with `TESTER_GUIDE.md`.
 > 4. After testing passes and the owner approves, publish 4.1 as the normal release.

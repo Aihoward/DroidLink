@@ -5,7 +5,8 @@
 #   bash tools/build-signed-release.sh install    update the app on the plugged-in phone, keeping its data
 #   bash tools/build-signed-release.sh verify FILE [VERSION CODE]
 #
-# The signing password is typed here, is never shown or saved, and goes only to keytool and Gradle.
+# The signing password comes from the Mac's Keychain, or is typed. It is never shown or saved, and goes only to
+# keytool and Gradle.
 # This script never creates a key, never uninstalls the app and never publishes anything.
 set -euo pipefail
 
@@ -17,6 +18,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/release-output"
 APK="$OUT/DroidLink-v$VERSION.apk"
 KEY="${DROIDLINK_KEYSTORE_PATH:-$HOME/AndroidStudioProjects/DroidLinkSigningBackup/Stable 4.0+/droidlink-stable.p12}"
+KEYCHAIN_ITEM="DroidLink Stable Signing 4.0+"
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 STUDIO_JAVA="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 if [ -d "$STUDIO_JAVA" ]; then export JAVA_HOME="$STUDIO_JAVA"; fi
@@ -51,10 +53,20 @@ build() {
   command -v keytool >/dev/null || stop "Java was not found. Install or open Android Studio first."
   [ -d "$SDK" ] || stop "The Android SDK was not found at $SDK"
 
-  echo "Type the signing password from RECOVERY.txt, then press Return. Nothing will show while you type."
-  local password found
-  IFS= read -rs password; echo
-  [ -n "$password" ] || stop "No password was typed."
+  local password="" found
+  if command -v security >/dev/null; then
+    echo "Looking for the signing password in your Mac's Keychain."
+    echo "If your Mac asks, type your Mac login password and choose Allow."
+    password="$(security find-generic-password -s "$KEYCHAIN_ITEM" -w 2>/dev/null)" || password=""
+  fi
+  if [ -n "$password" ]; then
+    echo "OK: found it in the Keychain."
+  else
+    echo "It was not available from the Keychain. In Keychain Access, search for: $KEYCHAIN_ITEM"
+    echo "Copy its password, paste it here with Command-V and press Return. Nothing will show, that is normal."
+    IFS= read -rs password || true; echo
+  fi
+  [ -n "$password" ] || stop "No password was given."
   found="$(DROIDLINK_KEYSTORE_PASSWORD="$password" keytool -J-Duser.language=en -list -v -keystore "$KEY" -alias droidlink \
     -storepass:env DROIDLINK_KEYSTORE_PASSWORD 2>/dev/null)" || stop "The password is wrong, or the key file has no 'droidlink' key."
   found="$(printf '%s\n' "$found" | sed -n 's/.*SHA256: *\([0-9A-Fa-f:]\{95\}\).*/\1/p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')"
