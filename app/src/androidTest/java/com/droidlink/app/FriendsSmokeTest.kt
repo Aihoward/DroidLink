@@ -2,6 +2,7 @@ package com.droidlink.app
 
 import android.content.Context
 import android.content.pm.ActivityInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -30,10 +31,27 @@ class FriendsSmokeTest {
 
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
 
+    /** Logs layout, highlight, keyboard and touch state without changing anything. */
+    private fun describeScreen(why: String) {
+        var line = ""
+        ui.runOnUiThread {
+            val decor = ui.activity.window.decorView
+            val insets = decor.rootWindowInsets
+            line = "size=${decor.width}x${decor.height} touchMode=${decor.isInTouchMode} window=${decor.hasWindowFocus()} view=${decor.findFocus()?.javaClass?.simpleName}" +
+                if (android.os.Build.VERSION.SDK_INT >= 30) " keyboard=${insets.getInsets(android.view.WindowInsets.Type.ime()).bottom}" else ""
+        }
+        val nodes = ui.onAllNodes(SemanticsMatcher("text or highlight") {
+            it.config.contains(SemanticsProperties.Text) || it.config.getOrNull(SemanticsProperties.Focused) == true
+        }).fetchSemanticsNodes().joinToString("; ") {
+            "${it.config.getOrNull(SemanticsProperties.Text)}${if (it.config.getOrNull(SemanticsProperties.Focused) == true) "*" else ""}@${it.boundsInRoot}"
+        }
+        android.util.Log.w("DroidLink", "TEST_WAIT: $why $line nodes=$nodes")
+    }
+
     private fun see(label: String) {
         try { ui.waitUntil(20_000) { shows(label) } }
         catch (error: Throwable) {
-            ui.onRoot().printToLog("DroidLink")
+            describeScreen("never saw $label")
             throw error
         }
     }
@@ -46,7 +64,7 @@ class FriendsSmokeTest {
             ui.waitForIdle()
             ui.onNodeWithText(tab).performScrollTo().performClick()
             if (runCatching { ui.waitUntil(6_000) { shows(expected) } }.isSuccess) return
-            android.util.Log.w("DroidLink", "TEST_WAIT: tab $tab needed another tap after attempt ${attempt + 1}")
+            describeScreen("tab $tab needed another tap after attempt ${attempt + 1}")
         }
         ui.onRoot().printToLog("DroidLink")
         error("Tab $tab never showed: $expected")
@@ -56,10 +74,9 @@ class FriendsSmokeTest {
     private fun highlighted(label: String) {
         fun there() = ui.onAllNodes(hasText(label) and isFocused()).fetchSemanticsNodes().isNotEmpty()
         if (there()) return
-        val on = ui.onAllNodes(isFocused()).fetchSemanticsNodes().map { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text) }
-        android.util.Log.w("DroidLink", "TEST_WAIT: highlight not on $label yet, focused=$on touchMode=${ui.activity.window.decorView.isInTouchMode} window=${ui.activity.hasWindowFocus()}")
+        describeScreen("highlight not on $label yet")
         if (runCatching { ui.waitUntil(5_000) { there() } }.isSuccess) return
-        ui.onRoot().printToLog("DroidLink")
+        describeScreen("highlight never on $label")
         error("The highlight never reached $label")
     }
 
