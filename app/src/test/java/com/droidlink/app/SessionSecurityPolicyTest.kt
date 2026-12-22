@@ -13,10 +13,11 @@ class SessionSecurityPolicyTest {
         assertFalse(SessionSecurityPolicy.validRoomCode("12345A"))
     }
 
-    @Test fun clockMarginAllowsImmediateRoomLookupWithoutExtendingSignalAge() {
+    @Test fun slowDeviceClockCanStillJoinWithoutExtendingSignalAge() {
         val now = 10_000_000L
         assertTrue(SessionSecurityPolicy.fresh(now + 100L, now))
-        assertFalse(SessionSecurityPolicy.fresh(now + 751L, now))
+        assertTrue(SessionSecurityPolicy.fresh(now + 120_000L, now))
+        assertFalse(SessionSecurityPolicy.fresh(now + SessionSecurityPolicy.DEVICE_CLOCK_SKEW_MS + 1, now))
         assertFalse(SessionSecurityPolicy.fresh(now - SessionSecurityPolicy.MAX_SIGNAL_AGE_MS - 1, now))
     }
 

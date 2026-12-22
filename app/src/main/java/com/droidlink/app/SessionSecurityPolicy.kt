@@ -42,9 +42,12 @@ object SessionSecurityPolicy {
     }
 
     fun validControlPayloadSize(bytes: Int) = bytes in 1..MAX_CONTROL_BYTES
-    // An acknowledged server timestamp can be just ahead of this device. This
-    // tolerance does not extend the maximum lifetime of any signal or invite.
+    // For times already corrected with the server offset (invites and presence).
     const val CLOCK_MARGIN_MS = 750L
+    // Room and ICE timestamps come from the server but are compared with this device's own clock,
+    // which can run minutes behind. A strict check then reports "Room expired" for a new room
+    // and discards every network candidate. This never lengthens the maximum age.
+    const val DEVICE_CLOCK_SKEW_MS = 5 * 60 * 1_000L
     fun fresh(createdAtMs: Long, nowMs: Long = System.currentTimeMillis()) =
-        createdAtMs > 0L && createdAtMs <= nowMs + CLOCK_MARGIN_MS && nowMs - createdAtMs <= MAX_SIGNAL_AGE_MS
+        createdAtMs > 0L && createdAtMs <= nowMs + DEVICE_CLOCK_SKEW_MS && nowMs - createdAtMs <= MAX_SIGNAL_AGE_MS
 }
