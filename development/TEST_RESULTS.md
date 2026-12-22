@@ -1,6 +1,6 @@
 # Test results
 
-## GitHub CI at `fc36d52`, 22 December 2026
+## GitHub CI at `053c4e9`, 22 December 2026
 
 | Check | Result |
 | --- | --- |
@@ -10,7 +10,7 @@
 | Firebase rules and sign-in, local emulators | 41 of 41 passed |
 | Android 14 emulator with real Firebase SDK | 4 of 4 passed |
 
-The Android tests cut the real connection and check that a guest seat returns twice, a private seat returns,
+The Android tests cut the real connection and check that a guest seat returns after six drops in a row, a private seat returns,
 a private room survives its host dropping, and a player who leaves on purpose does not reappear.
 They use placeholder signaling: **no video, audio or controller data was sent.**
 

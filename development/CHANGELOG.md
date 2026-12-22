@@ -18,12 +18,12 @@ Later the same day, after the owner confirmed Friends for 4.1:
 
 - Friends enabled in release builds. The separate `sparkPilot` app was removed.
 - Private rooms survive a host drop. A dropped player retakes the same seat without a new invitation.
-- Seat restoring waits for a live connection and retries. The Android tests exposed this need.
+- Seat restoring waits for a live connection, retries, and covers a drop right after joining. Android tests found all three.
 - Abandoned private rooms older than two hours can be cleared, so their codes can be reused.
 - Long sessions keep accepting connection candidates from new networks.
 - CI requests `platforms;android-37.0`, so checks use the real API 37 SDK. A new job runs the Friends and room
   tests on an Android 14 emulator.
-- Last code commit: `fc36d52`.
+- Last code commit: `053c4e9`.
 
 ## 22 December 2026: Codex, `a4abba7` to `5ffadcc`
 

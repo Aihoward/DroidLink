@@ -5,7 +5,7 @@ Updated 22 December 2026, Claude takeover session.
 | Item | Value |
 | --- | --- |
 | Working branch | `feat/v4.1-takeover`, pushed to GitHub |
-| Last code commit | `fc36d52`. Documentation commits may follow it. |
+| Last code commit | `053c4e9`. Documentation commits may follow it. |
 | CI at that commit | All three jobs passed, compiled against the real API 37 SDK |
 | PR #16 | Unchanged, still a draft at `a4abba7`. This branch contains all of it. |
 | Release state | Code is ready for device testing. Not releasable yet. |
