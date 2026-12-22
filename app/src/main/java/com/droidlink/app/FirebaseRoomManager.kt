@@ -149,9 +149,9 @@ class FirebaseRoomManager {
         })
     }
 
-    fun releaseRemoteSlot(code: String, assignment: RemoteSlotAssignment) {
+    fun releaseRemoteSlot(code: String, assignment: RemoteSlotAssignment, recovery: Boolean = false) {
         if (!SessionSecurityPolicy.validRoomCode(code) || !SessionSecurityPolicy.validRemoteSlot(assignment.playerSlot)) return
-        if (FriendPolicy.protectedCode(code)) return protectedAdmission.release(code,assignment)
+        if (FriendPolicy.protectedCode(code)) return protectedAdmission.release(code,assignment,recovery)
         claimDisconnects.remove(assignment.joinerId)?.cancel()
         val claim = rooms.child(code).child("claims").child(assignment.playerSlot.toString())
         claim.runTransaction(object : Transaction.Handler {

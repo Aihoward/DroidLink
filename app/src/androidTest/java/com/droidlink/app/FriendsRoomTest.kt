@@ -113,7 +113,17 @@ class FriendsRoomTest {
                 assertEquals(2,assignment.playerSlot)
                 val claims = DroidLinkFirebase.database.getReference("friendRooms/$code/claims")
                 assertEquals(guest.id,claims.child("2/uid").get().await().value)
-                admission.release(code,assignment)
+                admission.release(code,assignment,recovery = true)
+                withTimeout(8_000) {
+                    while (claims.child("2").get().await().exists()) delay(100)
+                }
+                val recovered = CompletableDeferred<RemoteSlotAssignment>()
+                admission.claim(code,UUID.randomUUID().toString(),metadata.copy(displayName="Visitor"),null,true,
+                    { recovered.complete(it) },{ reason -> recovered.completeExceptionally(Exception(reason)) })
+                val replacement = withTimeout(8_000) { recovered.await() }
+                assertNotEquals(assignment.joinerId,replacement.joinerId)
+                assertEquals(2,replacement.playerSlot)
+                admission.release(code,replacement)
                 withTimeout(8_000) {
                     while (claims.child("2").get().await().exists()) delay(100)
                 }

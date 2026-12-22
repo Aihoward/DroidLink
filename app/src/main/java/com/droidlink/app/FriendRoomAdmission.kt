@@ -17,6 +17,7 @@ internal class FriendRoomAdmission(
     private val rooms = root.child("friendRooms")
     private val uid get() = auth.uid
     private val hostLeases = mutableMapOf<String, Job>()
+    private val invitePaths = mutableMapOf<String, String>()
 
     fun create(metadata: MultiplayerParticipantMetadata, done: (String) -> Unit, fail: (String) -> Unit) {
         val host = uid ?: return fail("Connect to Friends before hosting a protected room.")
@@ -80,7 +81,7 @@ internal class FriendRoomAdmission(
                 val joined = invitation.child("joined").value == true
                 check(invitation.child("instance").value == instance && invitation.child("roomCode").value == code)
                 check(expected == null || (expected.sender == host && expected.createdAt == at && expected.instance == instance))
-                check(!joined || recovery)
+                check(if (recovery) joined && invitation.hasChild("recoverAt") else !joined && expected != null)
                 for (attempt in RemotePlayerSlots.activeRemoteSlots.indices) {
                     val claims = room.child("claims").get().await()
                     val taken = claims.children.mapNotNull { child ->
@@ -98,6 +99,10 @@ internal class FriendRoomAdmission(
                         "friendRooms/$code/claims/$slot" to claim,
                         "friendSeats/$id" to mapOf("code" to code,"slot" to slot.toString(),"joinerId" to joinerId))
                     if (!joined) changes["$invitePath/joined"] = true
+                    else {
+                        changes["$invitePath/recoverAt"] = null
+                        changes["$invitePath/recoverToken"] = null
+                    }
                     try {
                         root.updateChildren(changes).await()
                     } catch (e: CancellationException) { throw e }
@@ -107,6 +112,7 @@ internal class FriendRoomAdmission(
                         continue
                     }
                     assignment = RemoteSlotAssignment(slot,joinerId)
+                    invitePaths[joinerId] = invitePath
                     room.child("claims/$slot").onDisconnect().removeValue().await()
                     break
                 }
@@ -120,9 +126,21 @@ internal class FriendRoomAdmission(
         }
     }
 
-    fun release(code: String, assignment: RemoteSlotAssignment) {
+    fun release(code: String, assignment: RemoteSlotAssignment, recovery: Boolean = false) {
         val ref = rooms.child(code).child("claims/${assignment.playerSlot}")
         val id = uid ?: return
+        val path = invitePaths.remove(assignment.joinerId)
+        if (recovery && path != null) {
+            // Recovery is granted only while giving up the matching live seat.
+            root.updateChildren(mapOf(
+                "friendRooms/$code/claims/${assignment.playerSlot}" to null,
+                "friendSeats/$id" to null,
+                "$path/recoverAt" to ServerValue.TIMESTAMP,
+                "$path/recoverToken" to assignment.joinerId
+            )).addOnSuccessListener { ref.onDisconnect().cancel() }
+                .addOnFailureListener { release(code,assignment) }
+            return
+        }
         // Check joinerId on both records to protect a replacement seat from late cleanup.
         removeOwned(ref,assignment.joinerId) {
             ref.onDisconnect().cancel()

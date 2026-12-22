@@ -330,7 +330,7 @@ class MainActivity : ComponentActivity() {
         val previousOffer = lastJoinOffer
         automaticRejoinUsed = true
         Log.w(TAG, "JOIN_RECOVERY: reason=$reason automatic=$automatic slot=$previousSlot")
-        cleanupSession(deleteHostRoom = false)
+        cleanupSession(deleteHostRoom = false, recovering = true)
         sessionStarting = true
         transitionJoinState(JoinSessionState.LookingForRoom, "rebuilding join connection", "Recovering video - reconnecting automatically...")
         val generation = sessionGeneration
@@ -2464,7 +2464,7 @@ class MainActivity : ComponentActivity() {
         if (!active) { readinessVisible = false; sessionMenuOpen = false; sessionStatsOpen = false; sessionSettingsOpen = false; sessionGameAudioOpen = false; menuButtonVisible = false; controllerInputTestOpen = false }
     }
 
-    private fun cleanupSession(deleteHostRoom: Boolean) {
+    private fun cleanupSession(deleteHostRoom: Boolean, recovering: Boolean = false) {
         sessionGeneration++
         videoRecovery.reset()
         friendInvitePicker = false
@@ -2478,7 +2478,7 @@ class MainActivity : ComponentActivity() {
         sendNeutralReset("session cleanup")
         remoteInputSessions.keys.toList().forEach { slot -> resetRemoteInput(slot, "session cleanup") }
         remoteSlotAssignment?.let { assignment ->
-            if (activeSessionId != "none") firebase.releaseRemoteSlot(activeSessionId, assignment)
+            if (activeSessionId != "none") firebase.releaseRemoteSlot(activeSessionId, assignment, recovering)
         }
         firebase.stopListening()
         if (deleteHostRoom && hostRoomCode.isNotEmpty()) firebase.deleteRoom(hostRoomCode)

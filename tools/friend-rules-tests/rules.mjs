@@ -128,7 +128,7 @@ const hasAccess = [
   user,at(meta,"host")+".isString()",linked("auth.uid",owner),
   val(invited,"roomCode")+" === $code", val(invited,"instance")+" === "+val(meta,"instance"),
   val(meta,"createdAt")+" > now - 7200000", val(room,"live")+" > now - 150000",
-  "("+val(invited,"joined")+" === true || ("+val(invited,"createdAt")+" > now - 120000 && "+prefs("auth.uid")+"))"
+  "("+val(invited,"joined")+" === true ? "+val(invited,"recoverAt")+" > now - 45000 : ("+val(invited,"createdAt")+" > now - 120000 && "+prefs("auth.uid")+"))"
 ].join(" && ");
 const reader = "("+host+") || ("+hasAccess+")";
 const nextSeat = at(after(4),"friendSeats","auth.uid");
@@ -168,6 +168,7 @@ rules.friendRooms = {$code:{
         val('newData','inviteAt')+" === "+val(invited,'createdAt'),
         val(nextSeat,'code')+" === $code",val(nextSeat,'slot')+" === $slot",
         val(nextSeat,'joinerId')+" === newData.child('joinerId').val()",
+        "!"+at(nextInvite,'recoverAt')+".exists()", "!"+at(nextInvite,'recoverToken')+".exists()",
         val(nextInvite,'joined')+" === true",val(nextInvite,'createdAt')+" === "+val(invited,'createdAt'),
         at(at(room,'slots','$slot'),'offer')+".exists()"
       ].join(" && "),
@@ -200,15 +201,27 @@ const canSend = [
   'auth.uid === $sender', '$sender !== $recipient', linked('$sender','$recipient'),prefs('$recipient'),
   val(inviteMeta,'host')+' === auth.uid',val(inviteMeta,'instance')+" === newData.child('instance').val()",
   val(inviteRoom,'live')+" > now - 150000",val(inviteMeta,'createdAt')+" > now - 7200000",val('newData','createdAt')+" === now",
-  "!newData.child('joined').exists()",
+  "!newData.child('joined').exists()", "!newData.child('recoverAt').exists()", "!newData.child('recoverToken').exists()",
   "(!data.exists() || data.child('instance').val() !== newData.child('instance').val() || data.child('createdAt').val() <= now - 120000)",
   val(rate,'at')+" === now",val(rate,'peer')+" === $recipient",
   "(!root.child('friendInviteRate').child(auth.uid).exists() || root.child('friendInviteRate').child(auth.uid).child('at').val() <= now - 6000)",
   "("+[2,3,4].map(s=>"("+inviteRoom+".child('slots/"+s+"/offer').exists() && !"+inviteRoom+".child('claims/"+s+"').exists())").join(" || ")+")"
 ].join(" && ");
+const identity = ['roomCode','instance','createdAt'].map(k=>val('newData',k)+' === '+val('data',k));
+const priorSeat = at("root","friendSeats","$recipient");
+const priorClaim = seatClaim("root",priorSeat);
+const permitRecovery = [
+  "auth.uid === $recipient",...identity, "data.child('joined').val() === true", "newData.child('joined').val() === true",
+  "!data.child('recoverAt').exists()", "newData.child('recoverAt').val() === now",
+  val(priorSeat,'code')+" === data.child('roomCode').val()",val(priorClaim,'uid')+" === auth.uid",
+  val(priorClaim,'joinerId')+" === newData.child('recoverToken').val()",
+  val(priorClaim,'inviteAt')+" === data.child('createdAt').val()",
+  "!"+seatClaim(post,priorSeat)+".exists()"
+].join(" && ");
 const markJoined = [
-  'auth.uid === $recipient',"!data.child('joined').exists()","newData.child('joined').val() === true",
-  ...['roomCode','instance','createdAt'].map(k=>val('newData',k)+' === '+val('data',k)),
+  'auth.uid === $recipient',"newData.child('joined').val() === true",...identity,
+  "(!data.child('joined').exists() || (data.child('recoverAt').exists() && data.child('recoverAt').val() > now - 45000))",
+  "!newData.child('recoverAt').exists()", "!newData.child('recoverToken').exists()",
   val(registeredSeat,'code')+" === data.child('roomCode').val()",
   val(seatClaim(post,registeredSeat),'uid')+' === auth.uid',
   val(seatClaim(post,registeredSeat),'inviteAt')+" === data.child('createdAt').val()"
@@ -219,9 +232,9 @@ rules.friendInvites = {$recipient:{
   '.read':"auth != null && auth.uid === $recipient && query.orderByChild === 'createdAt' && query.limitToLast != null && query.limitToLast <= 25",
   $sender:{
     '.read':"auth != null && (auth.uid === $sender || auth.uid === $recipient)",
-    '.write':"auth != null && (( !newData.exists() && (auth.uid === $sender || auth.uid === $recipient)) || ("+canSend+") || ("+markJoined+"))",
+    '.write':"auth != null && (( !newData.exists() && (auth.uid === $sender || auth.uid === $recipient)) || ("+canSend+") || ("+markJoined+") || ("+permitRecovery+"))",
     '.validate':"newData.hasChildren(['roomCode','instance','createdAt'])",
-    roomCode:codeField,instance:identifier,createdAt:{'.validate':'newData.isNumber()'},joined:{'.validate':'newData.val() === true'},...other
+    roomCode:codeField,instance:identifier,createdAt:{'.validate':'newData.isNumber()'},joined:{'.validate':'newData.val() === true'},recoverAt:stamp,recoverToken:identifier,...other
   }
 }};
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href)

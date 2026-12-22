@@ -331,3 +331,47 @@ test("P2, P3 and competing P4 claims have at most one winner per seat", async()=
   assert.equal(claims[2].uid,B); assert.equal(claims[3].uid,C);
   assert.ok(participants.slice(2).includes(claims[4].uid));
 });
+
+const beginRecovery = async token=>write(b,{
+  [base+"/claims/2"]:null, ["friendSeats/"+B]:null,
+  [invitePath(B)]:{...await read(b,invitePath(B)),recoverAt:serverTimestamp(),recoverToken:token}
+});
+async function retryAdmission() {
+  const invite = await read(b,invitePath(B));
+  const joinerId=B+"new";
+  return write(b,{
+    [base+"/claims/2"]:{uid:B,joinerId,inviteAt:invite.createdAt,claimedAt:serverTimestamp(),
+      appVersion:"4.1",protocolVersion:1,displayName:"Player 2"},
+    ["friendSeats/"+B]:{code,slot:"2",joinerId},
+    [invitePath(B)]:{...invite,recoverAt:null,recoverToken:null}
+  });
+}
+test("a normal leave consumes the invitation even before its original deadline",async()=>{
+  await befriend(); await createProtected(); await offerInvite(); await claimSeat(b,B,2);
+  await write(b,{[base+"/claims/2"]:null,["friendSeats/"+B]:null});
+  await assertFails(get(ref(b,base+"/meta")));
+  await assertFails(retryAdmission());
+  await assertFails(beginRecovery(B+"2"));
+});
+test("only a matching seat release allows one recovery and a new session token",async()=>{
+  await befriend(); await createProtected(); await offerInvite(); await claimSeat(b,B,2);
+  await assertFails(beginRecovery(B+"wrong"));
+  await assertFails(update(ref(b,invitePath(B)),{recoverToken:B+"2",recoverAt:serverTimestamp()}));
+  await beginRecovery(B+"2");
+  await assertSucceeds(get(ref(b,base+"/meta")));
+  await assertFails(claimSeat(b,B,2));
+  await retryAdmission();
+  assert.equal((await read(b,invitePath(B))).recoverAt,undefined);
+  await assertFails(beginRecovery(B+"2"));
+  await write(b,{[base+"/claims/2"]:null,["friendSeats/"+B]:null});
+  await assertFails(retryAdmission());
+});
+test("an expired recovery or stale host cannot authorize a replacement",async()=>{
+  await befriend(); await createProtected(); await offerInvite(); await claimSeat(b,B,2);
+  await beginRecovery(B+"2");
+  await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),base+"/live"),Date.now()-151000));
+  await assertFails(retryAdmission());
+  await set(ref(a,base+"/live"),serverTimestamp());
+  await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),invitePath(B)+"/recoverAt"),Date.now()-46000));
+  await assertFails(retryAdmission());
+});
