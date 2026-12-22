@@ -20,8 +20,13 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class FriendsRoomTest {
     private suspend fun eventually(label: String, check: () -> Boolean) {
-        repeat(150) {
-            if (check()) return
+        val started = android.os.SystemClock.elapsedRealtime()
+        // A server can need up to a minute to notice a lost socket.
+        repeat(900) {
+            if (check()) {
+                android.util.Log.d("DroidLink", "TEST_WAIT: $label ms=${android.os.SystemClock.elapsedRealtime() - started}")
+                return
+            }
             delay(80)
         }
         error("Timed out waiting for $label")
