@@ -3,6 +3,10 @@
 Takes about 30 minutes. You need two Android devices (Android 10 or newer) in different places, and a call or chat
 to talk on. Both need DroidLink 4.1. One person is the **host** and runs the game, the other is the **joiner**.
 
+## Before updating
+
+If 4.0 is installed and a second device is available, record a short baseline first: same game, preset, network and devices; time to first frame, ping, decoded FPS and subjective controller delay. Do not downgrade, uninstall or clear app data to obtain a baseline. A missing baseline stays unmeasured until a safe comparison is arranged.
+
 ## Install
 
 1. **Do not uninstall DroidLink 4.0.** That would erase your profile.
@@ -39,5 +43,36 @@ to talk on. Both need DroidLink 4.1. One person is the **host** and runs the gam
 
 ## Report back
 
-For each number: pass or fail. For a fail, also send the time it happened, both device models, both networks
-(Wi-Fi or mobile), and a screenshot or screen recording.
+For each number: PASS, FAIL, or NOT RUN. A failure or not-run is not a pass. For a failure, also send the time it happened, both device models, both networks (Wi-Fi or mobile), recovery time, what you expected and observed, and a screenshot or screen recording if possible. Do not include room codes, Friend IDs, emails, Auth links or unredacted logs.
+
+Copy this report back to the development session:
+
+```text
+Build: v4.1-rc1 (4.1 / 48)
+Date/time and time zone:
+Host device / Android / network:
+Joiner device / Android / network:
+Game/emulator and controller(s):
+Preset:
+4.0 baseline (if measured): first frame / RTT / FPS / input feel:
+RC1: first frame / RTT / FPS / input feel:
+4.0 -> RC1 upgrade: name / picture / settings retained? PASS / FAIL / NOT RUN
+01 Room code video/audio/input:
+02 Joiner Wi-Fi 5s drop:
+03 Joiner Wi-Fi 20s drop:
+04 Joiner Wi-Fi/mobile handoff:
+05 Host Wi-Fi 5s drop:
+06 Measuring <=15s:
+07 Input/audio after recovery:
+08 Leave and rejoin:
+09 Friends connect:
+10 Landscape keyboard:
+11 Request and accept:
+12 Invite and accept:
+13 Private room reconnect:
+14 Block/unblock:
+15 Controller tab navigation:
+Failures / recovery durations / redacted evidence:
+```
+
+This is the initial smoke test, not the entire release matrix. After these cases, follow [the complete physical checklist](../../DROIDLINK_4.1_MANUAL_TEST_CHECKLIST.md) and [outstanding tests](../TEST_RESULTS.md), including repeated freezes, force-stop/seat expiry, clock skew, 3–4 players, capture stop/rotation, 30-minute sessions and matched 4.0 vs. 4.1 latency measurements. No normal release until all applicable gates are resolved and the owner approves.
