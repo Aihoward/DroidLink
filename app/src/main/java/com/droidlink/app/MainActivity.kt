@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
     private var activeSessionId = "none"
     @Volatile private var sessionGeneration = 0L
     private val videoRecovery = VideoRecoveryPolicy()
-    private var automaticRejoinUsed = false
+    private val rejoinBudget = AutoRejoinBudget()
     @Volatile private var lastMeaningfulInputMs = 0L
     private var lastJoinOffer: String? = null
     private var firstRemoteFrameRendered = false
@@ -324,15 +324,15 @@ class MainActivity : ComponentActivity() {
     // or on a confirmed video stall. The host's game/capture and other players stay active.
     private fun recoverJoin(reason: String, automatic: Boolean) {
         if (mode != "client" || !joinSessionState.showsActiveSession) return
-        if (automatic && automaticRejoinUsed) {
+        val room = activeSessionId
+        if (!SessionSecurityPolicy.validRoomCode(room)) return
+        // A rejoin the player asks for does not spend the automatic one.
+        if (automatic && !rejoinBudget.tryUse()) {
             failJoinAndRelease("$reason - retry the session")
             return
         }
-        val room = activeSessionId
-        if (!SessionSecurityPolicy.validRoomCode(room)) return
         val previousSlot = remoteSlotAssignment?.playerSlot
         val previousOffer = lastJoinOffer
-        automaticRejoinUsed = true
         Log.w(TAG, "JOIN_RECOVERY: reason=$reason automatic=$automatic slot=$previousSlot")
         cleanupSession(deleteHostRoom = false, recovering = true)
         sessionStarting = true
@@ -1760,7 +1760,7 @@ class MainActivity : ComponentActivity() {
         val generation = beginSessionGeneration("join")
         activeSessionId = code
         lastJoinRoomCode = code
-        if (!recovery) automaticRejoinUsed = false
+        if (!recovery) rejoinBudget.reset()
         sessionStarting = true
         transitionJoinState(JoinSessionState.LookingForRoom, "join button pressed", if (recovery) "Recovering - looking for host..." else "Looking for room...")
         mainHandler.postDelayed(disconnectGraceRunnable, VideoRecoveryPolicy.JOIN_TIMEOUT_MS)
@@ -1806,6 +1806,7 @@ class MainActivity : ComponentActivity() {
         clientRtc.onDiagnostics = { update -> runOnUiThread {
             if (!isCurrentSession(generation, code)) { staleSessionCallback("stats diagnostics", generation); return@runOnUiThread }
             betaDiagnostics = mergeControllerDiagnostics(update)
+            rejoinBudget.observe(update)
             val now = android.os.SystemClock.elapsedRealtime()
             val activeInput = lastMeaningfulInputMs > 0L && now - lastMeaningfulInputMs <= 8_000L
             if (joinSessionState == JoinSessionState.Connected &&
@@ -1827,11 +1828,7 @@ class MainActivity : ComponentActivity() {
                     clientControlActive = true; sessionStarting = false
                     transitionJoinState(JoinSessionState.Connected, "PeerConnection CONNECTED", if (remoteTrack == null) "Connected - waiting for video..." else "Connected - video playing")
                     uiFeedback(window.decorView, success = true)
-                    mainHandler.postDelayed({
-                        if (isCurrentSession(generation, code) && joinSessionState == JoinSessionState.Connected && !firstRemoteFrameRendered) {
-                            recoverJoin("No first video frame received", automatic = true)
-                        }
-                    }, 15_000L)
+                    scheduleFirstFrameCheck(code, generation)
                 }
                 PeerConnection.PeerConnectionState.DISCONNECTED -> {
                     Log.w(TAG, "CONTROLLER_CAPTURE_PRESERVED: transient disconnect; DataChannel state gates sends during in-place recovery")
@@ -1878,6 +1875,16 @@ class MainActivity : ComponentActivity() {
         }, onError = { if (isCurrentSession(generation, code)) transitionJoinFailure("PeerConnection error: $it") else staleSessionCallback("PeerConnection error", generation) })
     }
 
+    // A check that lands during a reconnect does nothing, so arm it on every return to Connected.
+    private fun scheduleFirstFrameCheck(code: String, generation: Long) {
+        if (firstRemoteFrameRendered) return
+        mainHandler.postDelayed({
+            if (isCurrentSession(generation, code) && joinSessionState == JoinSessionState.Connected && !firstRemoteFrameRendered) {
+                recoverJoin("No first video frame received", automatic = true)
+            }
+        }, 15_000L)
+    }
+
     private fun applyJoinRestartOffer(code: String, offer: String, assignment: RemoteSlotAssignment, generation: Long) {
         if (!isCurrentSession(generation, code) || remoteSlotAssignment != assignment) return
         Log.w(TAG, "ICE_RESTART_OFFER_RECEIVED: player=${assignment.playerSlot}")
@@ -1895,6 +1902,7 @@ class MainActivity : ComponentActivity() {
                             joinSessionState == JoinSessionState.Reconnecting) {
                             mainHandler.removeCallbacks(disconnectGraceRunnable)
                             transitionJoinState(JoinSessionState.Connected, "restart answer on connected transport", "Connected - checking video")
+                            scheduleFirstFrameCheck(code, generation)
                         }
                     }
                 }, { error -> Log.e(TAG, "ICE_RESTART_SIGNALING_FAILED: side=joiner category=answer-save error=$error") })
@@ -2475,6 +2483,7 @@ class MainActivity : ComponentActivity() {
     private fun cleanupSession(deleteHostRoom: Boolean, recovering: Boolean = false) {
         sessionGeneration++
         videoRecovery.reset()
+        rejoinBudget.peerReplaced()
         friendInvitePicker = false
         lastMeaningfulInputMs = 0L
         lastJoinOffer = null

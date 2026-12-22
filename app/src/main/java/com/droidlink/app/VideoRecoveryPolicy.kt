@@ -56,3 +56,40 @@ class VideoRecoveryPolicy {
         return sample.statsUpdatedAtMs - since >= STALL_MS
     }
 }
+
+/**
+ * One automatic rejoin at a time. It becomes available again only after a full minute of
+ * intervals in which video actually decoded, so a long session can recover more than once
+ * while a connection that keeps failing still stops and asks the player.
+ */
+class AutoRejoinBudget {
+    companion object { const val REARM_PLAYBACK_MS = 60_000L }
+
+    private var available = true
+    private var playedMs = 0L
+    private var lastAt = 0L
+    private var lastFrames = 0L
+
+    /** The player started a new session. */
+    fun reset() { available = true; peerReplaced() }
+
+    /** Counters restart with a new peer. The budget itself is kept. */
+    fun peerReplaced() { playedMs = 0L; lastAt = 0L; lastFrames = 0L }
+
+    fun tryUse(): Boolean {
+        if (!available) return false
+        available = false
+        playedMs = 0L
+        return true
+    }
+
+    fun observe(sample: BetaDiagnostics) {
+        if (sample.connectionState != "CONNECTED" || !sample.hasDecodedFrameCounter || sample.statsUpdatedAtMs <= lastAt) return
+        val gap = sample.statsUpdatedAtMs - lastAt
+        // A static screen adds no progress and removes none. Unmeasured gaps never count.
+        if (lastAt > 0L && gap <= VideoRecoveryPolicy.MAX_SAMPLE_GAP_MS && sample.framesDecoded > lastFrames) playedMs += gap
+        lastAt = sample.statsUpdatedAtMs
+        lastFrames = sample.framesDecoded
+        if (playedMs >= REARM_PLAYBACK_MS) available = true
+    }
+}
