@@ -76,7 +76,6 @@ fun FriendsContent(
     var handle by remember(state.id) { mutableStateOf("") }
     var email by remember(state.id) { mutableStateOf("") }
     var password by remember(state.id,tab) { mutableStateOf("") }
-    val list = rememberLazyListState()
     val tabs = remember { listOf("Friends","Requests","Add","Blocked","Account") }
     val focus = remember { tabs.map { FocusRequester() } }
     val input = LocalInputModeManager.current
@@ -84,12 +83,10 @@ fun FriendsContent(
     val back = { if (tab != "Friends" && state.id.isNotEmpty()) tab = "Friends" else onHome() }
     BackHandler(enabled = dialog == null) { back() }
     LaunchedEffect(tab, state.id) {
-        // Highlight first: another scroll, such as the keyboard closing, can cancel scrollToItem and end this effect.
         if (state.id.isNotEmpty()) {
             input.requestInputMode(InputMode.Keyboard)
             focus[tabs.indexOf(tab)].requestFocus()
         }
-        list.scrollToItem(0)
     }
     Column(Modifier.fillMaxSize().onPreviewKeyEvent {
         val event = it.nativeKeyEvent
@@ -108,8 +105,9 @@ fun FriendsContent(
         if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = accent)
         if (state.status.isNotBlank()) Text(state.status,color = accent, fontSize = 13.sp, maxLines = 3)
         if (state.id.isNotEmpty() && !state.connected) Text("Offline · reconnecting", color = muted)
-        LazyColumn(
-            state = list, modifier = Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth(),
+        // Each tab owns its list. A shared one reused its first row between tabs and could keep showing the old tab.
+        key(tab, state.id) { LazyColumn(
+            state = rememberLazyListState(), modifier = Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 10.dp)
         ) {
             if (tab == "Account") {
@@ -246,7 +244,7 @@ fun FriendsContent(
                     FriendButton("REFRESH",muted,true) { repo.refresh() }
                 } }
             }
-        }
+        } }
     }
     dialog?.let { (title,action) ->
         AlertDialog(onDismissRequest = { dialog = null },title = { Text(title) },
