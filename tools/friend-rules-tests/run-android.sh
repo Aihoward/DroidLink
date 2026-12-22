@@ -15,8 +15,14 @@ stacks() {
   local pid; pid=$(adb shell pidof "$APP" | tr -d '\r')
   echo "STALLED: pid=${pid:-none}"
   [ -n "${pid:-}" ] || return
+  echo "== busiest threads"; adb shell "top -H -b -n 1 -d 2 -p $pid" | head -16
+  echo "== frames drawn over 3 seconds"
+  adb shell dumpsys gfxinfo "$APP" | grep -E "Total frames"; sleep 3; adb shell dumpsys gfxinfo "$APP" | grep -E "Total frames"
+  echo "== main looper queue"; adb shell dumpsys activity "$APP" 2>/dev/null | grep -E -A25 "Looper \(main" | head -40
+  echo "== screen"; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE '(text|class|focused)="[^"]+"' | grep -vE 'focused="false"|class="android.view.View"' | head -40
+  adb shell dumpsys input_method | grep -E "mInputShown|mServedView" | head
   adb shell "kill -3 $pid"; sleep 4
-  adb shell 'cat $(ls -t /data/anr/* | head -1)' | grep -E -A45 '^"(main|Instr)' | head -130
+  adb shell 'cat $(ls -t /data/anr/* | head -1)' | grep -E -A75 '^"(main|Instr)' | grep -E '^"|utm=|^  at ' | head -70
 }
 
 run() {
