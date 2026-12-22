@@ -21,6 +21,20 @@ class FriendsSmokeTest {
         ui.waitUntil(20_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    private fun shows(label: String) = ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty()
+
+    /** A tap can be lost while the screen rotates. Repeat it, record that, and show the screen if it never works. */
+    private fun openTab(tab: String, expected: String) {
+        repeat(3) { attempt ->
+            ui.waitForIdle()
+            ui.onNodeWithText(tab).performScrollTo().performClick()
+            if (runCatching { ui.waitUntil(6_000) { shows(expected) } }.isSuccess) return
+            android.util.Log.w("DroidLink", "TEST_WAIT: tab $tab needed another tap after attempt ${attempt + 1}")
+        }
+        ui.onRoot().printToLog("DroidLink")
+        error("Tab $tab never showed: $expected")
+    }
+
     @Test fun localOnlyConnectAndNavigate() {
         check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
         ui.waitUntil(15_000) {
@@ -46,8 +60,7 @@ class FriendsSmokeTest {
         ui.onNodeWithText("FIND PLAYER").assertIsEnabled()
         ui.runOnUiThread { ui.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         ui.waitUntil(10_000) { ui.activity.resources.configuration.screenWidthDp > ui.activity.resources.configuration.screenHeightDp }
-        ui.onNodeWithText("Requests").performScrollTo().performClick()
-        see("No pending requests on this page.")
+        openTab("Requests","No pending requests on this page.")
         ui.onNodeWithText("Requests").performKeyInput { pressKey(Key.DirectionRight) }
         ui.onNodeWithText("Add").assertIsFocused()
         ui.onNodeWithText("Add").performKeyInput { pressKey(Key.DirectionCenter) }
