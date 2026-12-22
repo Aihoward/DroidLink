@@ -38,6 +38,16 @@ jobs:
           fi
       - name: Test and check the stable release source
         run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:lintRelease :app:compileReleaseKotlin
+      - name: Package the release without a key and test the release checker
+        run: |
+          ./gradlew :app:assembleRelease
+          ls -l app/build/outputs/apk/release
+          curl -fsSL -o v4.0.apk https://github.com/Aihoward/DroidLink/releases/download/v4.0/DroidLink-v4.0.apk
+          bash tools/build-signed-release.sh verify v4.0.apk 4.0 47
+          if bash tools/build-signed-release.sh verify v4.0.apk; then echo "Accepted the wrong version"; exit 1; fi
+          if bash tools/build-signed-release.sh verify app/build/outputs/apk/release/app-release-unsigned.apk; then
+            echo "Accepted an unsigned APK"; exit 1
+          fi
   friends-android:
     runs-on: ubuntu-24.04
     timeout-minutes: 45

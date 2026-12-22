@@ -29,3 +29,6 @@ keystore.properties
 /tools/friend-rules-tests/node_modules/
 /firebase-debug.log
 /database-debug.log
+
+# Local signed builds
+/release-output/
