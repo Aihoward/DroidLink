@@ -17,7 +17,10 @@ One test types with the screen sideways and requires the text box to stay visibl
 0 pixels visible and passes now with all 64. The Friends screen test drives tabs, touch, a D-pad and rotation.
 They use placeholder signaling: **no video, audio or controller data was sent.**
 
-**Not run:** a signed or packaged release APK, any physical device, Friends on live Firebase, latency measurement.
+**Signed APK:** built 22 December 2026. Package, version 4.1 (48), non-debug and the 4.0 certificate were verified. The
+`v4.1-rc1` download matches the build: SHA-256 `09a16e117fc93dcad91357be87c6dfc91a8dc5067728df8be65e1fd5a24548cc`.
+
+**Not run:** any physical device, Friends on live Firebase, latency measurement.
 
 Live room codes were checked after the new rules were published on 22 December 2026. See `development/v4.1/FIREBASE_SETUP.md`.
 

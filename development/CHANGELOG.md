@@ -33,6 +33,7 @@ Later the same day, after the owner confirmed Friends for 4.1:
 - Last code commit: `32a4f69`.
 - `tools/build-signed-release.sh` checks the key, builds, signs and verifies the APK in one command. CI now packages the
   release, without a key and without uploading it, and tests the checker against the published 4.0 APK.
+- Signed APK built and published by the owner as pre-release `v4.1-rc1`.
 - Live Firebase set up with owner approval: sign-in enabled and Friends rules published.
 
 ## 22 December 2026: Codex, `a4abba7` to `5ffadcc`
