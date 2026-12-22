@@ -1,17 +1,20 @@
 # Test results
 
-## Run by Claude, 22 December 2026
+## GitHub CI at `fc36d52`, 22 December 2026
 
 | Check | Result |
 | --- | --- |
-| Unit tests before changes | 133 of 133 passed |
-| Unit tests at `41f7de5` | 143 of 143 passed |
+| Release Kotlin compile, API 37.0 SDK | Passed |
+| Release lint | Passed |
+| Unit tests (145) | Passed |
+| Firebase rules and sign-in, local emulators | 41 of 41 passed |
+| Android 14 emulator with real Firebase SDK | 4 of 4 passed |
 
-These ran without Gradle or the Android SDK: Kotlin 2.0.21 (the project uses 2.2.10), JUnit 4.13.2, and small
-stand-ins for Android classes. They test the policy logic only. `MainActivity`, `WebRTCManager` and
-`FirebaseRoomManager` were checked for new errors but **not compiled**.
+The Android tests cut the real connection and check that a guest seat returns twice, a private seat returns,
+a private room survives its host dropping, and a player who leaves on purpose does not reappear.
+They use placeholder signaling: **no video, audio or controller data was sent.**
 
-**Not run in this session:** Gradle build, lint, Firebase rules suite, Android instrumentation, any device test.
+**Not run:** a signed or packaged release APK, any physical device, live Firebase, latency measurement.
 
 ## Reported by Codex at `2f51b84`
 
@@ -26,11 +29,14 @@ Passed, using the **API 36 fallback**. This is not a production build check.
 
 The full list is `DROIDLINK_4.1_MANUAL_TEST_CHECKLIST.md`. Run these first, with two devices, one of them the Odin 3:
 
+Run each reconnect test in a room-code game and in a private friend room.
+
 - [ ] Joiner turns Wi-Fi off for 5 seconds during play. Video returns without action and keeps the same player number.
 - [ ] Repeat with 20 seconds, then switch from Wi-Fi to mobile data.
 - [ ] Joiner leaves normally. The host frees the seat within a few seconds.
 - [ ] Joiner's app is force-stopped. The seat is freed after about 30 seconds.
 - [ ] A new player joins right after someone leaves and gets working video.
+- [ ] Host turns Wi-Fi off for 5 seconds during play. Everyone recovers and new invitations still work.
 - [ ] Host closes the room while the joiner is offline. The room does not reappear.
 - [ ] Two freezes more than a minute apart in one session both recover automatically.
 - [ ] The indicator never stays on "Measuring" longer than 15 seconds.

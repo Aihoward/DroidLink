@@ -4,51 +4,44 @@ Updated 22 December 2026, Claude takeover session.
 
 | Item | Value |
 | --- | --- |
-| Working branch | `feat/v4.1-takeover` (local, not pushed) |
-| Last code commit | `41f7de5`. This documentation commit follows it. |
-| Built on | Codex's unpushed `feat/v4.1-friends` at `5ffadcc`, plus its uncommitted work saved as `cc11b65` |
-| GitHub | PR #16 is a draft at `a4abba7`. It has **none** of the 10 newer Codex commits. |
-| Release state | Not releasable |
+| Working branch | `feat/v4.1-takeover`, pushed to GitHub |
+| Last code commit | `fc36d52`. Documentation commits may follow it. |
+| CI at that commit | All three jobs passed, compiled against the real API 37 SDK |
+| PR #16 | Unchanged, still a draft at `a4abba7`. This branch contains all of it. |
+| Release state | Code is ready for device testing. Not releasable yet. |
 
-## Where Codex's work was
+Codex's original checkout is untouched on the owner's Mac: `~/.codex/worktrees/droidlink-41-friends/DroidLink`.
+Do not continue there. This branch replaces it.
 
-On the owner's Mac: `~/.codex/worktrees/droidlink-41-friends/DroidLink`, with Git data in
-`~/Documents/Codex/2026-12-16/th/work/release`. Neither was modified in this session.
+## Owner decisions, 22 December 2026
+
+- Friends is included in 4.1. Release builds now enable it.
+- Codex's separate `sparkPilot` test app was removed under the existing no-separate-app rule. It remains in
+  history at `cc11b65`.
 
 ## Feature classification
 
 | Feature | State |
 | --- | --- |
-| Friend IDs, requests, accept, decline, remove, block | Implemented. Tested on local emulators by Codex. Off in release builds. |
-| Presence, privacy settings, in-app alerts | Implemented. Emulator tested by Codex. |
-| Invitations, expiry, duplicate prevention, seat claims | Implemented. Emulator tested by Codex. |
-| Account linking for recovery | Implemented. Emulator tested by Codex. |
-| Invitation-only rooms after a network drop | **Broken by design gap.** See KNOWN_ISSUES 2. |
-| Friends on live Firebase | **Not started.** Authentication is not configured. |
-| Room-code hosting and joining | Implemented. Shipped in 4.0. |
-| Freeze detection, first-frame timeout, Recover Video | Implemented. Policy unit tested. Not tested on devices. |
-| Reconnect fixes from this session | Implemented. Policy unit tested. **Not compiled with the Android SDK.** |
-| Capture stop and rotation handling | Implemented. Not tested on devices. |
-| Latency measurement for 4.1 | Not started. Only Project Ghost data exists. |
+| Friend IDs, requests, accept, decline, remove, block | Implemented. Rules tested. Request and accept also tested on an Android emulator. |
+| Presence, privacy settings, in-app alerts | Implemented. Rules tested, basic presence tested on an emulator. |
+| Invitations, expiry, duplicates, seat claims | Implemented. Rules and emulator tested. |
+| Seats surviving a dropped connection, both room types | Implemented. Tested on an emulator with real disconnects. |
+| Friends on live Firebase | **Not set up** |
+| Room-code play | Implemented. Seat handling tested on an emulator. |
+| Video freeze recovery | Implemented. Policy unit tested. Not tested with real video. |
+| Capture stop, rotation | Implemented. Not tested on devices. |
+| Latency measurement for 4.1 | Not started |
 | Signed 4.1 APK | Not started |
 
-## Blockers
+## Blockers, all needing the owner
 
-1. No Android build was possible in this session: the workspace could not reach Google, Maven or Gradle servers.
-2. GitHub write access is not connected, so nothing was pushed and CI has not run on this branch.
-3. Signing: a likely 4.0 key backup exists on the owner's Mac (`DroidLinkSigningBackup`). Its certificate has not been checked.
-4. Firebase Authentication is not configured, and live rules have not been compared or backed up.
-5. Two-device testing is outstanding.
-
-## Decisions needed from the owner
-
-- Does Friends ship enabled in 4.1? It is the headline feature, and release builds currently turn it off.
-- Keep or drop `sparkPilot`? It is a separate `com.droidlink.app.stable.friends` test app that Codex left
-  uncommitted, and it conflicts with the no-separate-app rule. It cannot build yet: its Firebase config is missing.
+1. Live Firebase: enable Authentication, back up and compare the live rules, then deploy the new ones.
+2. Signing: confirm the key in `DroidLinkSigningBackup` on the Mac matches the 4.0 certificate.
+3. Two-device testing with real video, audio and controllers.
 
 ## Next action
 
-1. Compile and test this branch with SDK 37 using the commands in `CLAUDE.md`. Fix any compile error first.
-2. Run the 30-scenario Firebase suite again. This session changed no rules.
-3. Fix KNOWN_ISSUES 2 before enabling invitation-only rooms.
-4. Run the two-device reconnect checks in `development/TEST_RESULTS.md`.
+1. With approval, set up live Firebase by following `development/v4.1/FIREBASE_SETUP.md`.
+2. Run the first block of manual tests in `development/TEST_RESULTS.md`.
+3. Build and verify the signed APK with `development/v4.1/STABLE_RELEASE.md`.

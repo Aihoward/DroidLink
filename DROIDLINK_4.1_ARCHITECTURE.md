@@ -1,5 +1,9 @@
 # DroidLink 4.1 · Friends architecture
 
+> **Updated 22 December 2026.** Release builds now enable Friends and keep the TURN relay. A host disconnect no
+> longer deletes a private room: only `live` is cleared, and a player whose claim was dropped may retake the seat
+> named in `friendSeats`. Where the text below differs, `development/CURRENT_STATUS.md` is current.
+
 **22 December 2026 · Local implementation on `feat/v4.1-friends`**
 The [roadmap](DROIDLINK_4.1_ROADMAP.md) and [progress log](DROIDLINK_4.1_PROGRESS.md) track release gates. The original repository audit follows the current design. Line numbers in that audit refer to the old PR head.
 

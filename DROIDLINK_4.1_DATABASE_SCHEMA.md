@@ -25,8 +25,8 @@ Send creates both rows and the sender counter in one `updateChildren`. Accept up
 | Path | Purpose and access |
 | --- | --- |
 | `rooms/{code}` | Existing guest grant for a known six-digit key. The generator issues 100000–999999. The database root listing is closed. This tree has no protected data. |
-| `friendRooms/{code}/meta` | Create-only host UID, random `instance`, `createdAt`, `appVersion` and `protocolVersion`. Codes have a leading zero. Host registers room deletion on disconnect. |
-| `friendRooms/{code}/live` | Host heartbeat every 60 seconds. New admission requires freshness within 150 seconds and room age under two hours. |
+| `friendRooms/{code}/meta` | Create-only host UID, random `instance`, `createdAt`, `appVersion` and `protocolVersion`. Codes have a leading zero. Any signed-in user may delete a room over two hours old that has no live host. |
+| `friendRooms/{code}/live` | Host heartbeat every 60 seconds, cleared when the host disconnects. New admission requires freshness within 150 seconds and room age under two hours. |
 | `friendInvites/{recipient}/{sender}` | `roomCode, instance, createdAt` plus optional `joined` and recovery markers. Inbox reads the newest 25 by indexed `createdAt`. Sender and recipient may close the row. |
 | `friendInviteRate/{sender}` | One `peer, at` ticket per successful send. Minimum six seconds per sender. |
 | `friendSeats/{uid}` | Private `code, slot, joinerId`. Points to one current protected claim. A stale pointer without its original claim may be replaced. |
@@ -35,7 +35,7 @@ Send creates both rows and the sender counter in one `updateChildren`. Accept up
 
 **Accept.** A host must have at least one offered, unclaimed seat to send. A send never reserves it. Acceptance requires a matching unconsumed invite under 120 seconds old, compatible versions, a current host, friendship and permitted preferences. Atomically set the free claim, the private seat and `joined=true`. A collision can retry a different available slot. A room code by itself cannot authorize a protected claim.
 
-**Recovery.** The existing recovery path can release a matching seat and record `recoverAt` plus its old `recoverToken` in the same operation. One replacement within 45 seconds clears both markers. Normal leave and cancellation issue no recovery permission. A dropped connection can require a fresh invitation.
+**Recovery.** The existing recovery path can release a matching seat and record `recoverAt` plus its old `recoverToken` in the same operation. One replacement within 45 seconds clears both markers. Normal leave and cancellation issue no recovery permission. After a dropped connection the `friendSeats` pointer remains, and it lets the same player claim again while the host is live, the friendship stands and the invitation is unchanged. Leaving deletes the pointer.
 
 **Retention.** Expiration removes UI visibility and authorization. It does not collect every old database row. Tickets overwrite per owner. Invitations overwrite per ordered pair. Disconnect hooks clean active sessions when registered. An approved retention plan for orphaned rooms, stale rows, inactive anonymous IDs and permanent names is still required.
 
