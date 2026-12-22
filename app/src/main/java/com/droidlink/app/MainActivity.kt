@@ -126,6 +126,9 @@ class MainActivity : ComponentActivity() {
     private var hostClaimedSlots by mutableStateOf(emptySet<Int>())
     private var hostConnectedSlots by mutableStateOf(emptySet<Int>())
     private var hostDisplayNames by mutableStateOf(emptyMap<Int, String>())
+    // Seats whose signaling claim vanished while the player's peer was still established.
+    private val hostUnclaimedPeers = mutableMapOf<Int, String>()
+    private val hostControlsClosed = mutableSetOf<Int>()
     private var captureStatus by mutableStateOf("DroidLink is ready")
     private var clientStatus by mutableStateOf("Not connected")
     private var joinSessionState by mutableStateOf(JoinSessionState.Idle)
@@ -1472,6 +1475,9 @@ class MainActivity : ComponentActivity() {
                 { claim -> runOnUiThread {
                     val slot = claim.playerSlot
                     if (!isCurrentSession(generation, code)) return@runOnUiThread staleSessionCallback("P$slot claim joined", generation)
+                    if (ClaimLossPolicy.replaced(hostUnclaimedPeers.remove(slot), claim.joinerId)) {
+                        cleanupHostRemoteSlot(slot, code, generation, "seat taken by another player", rebuild = true)
+                    }
                     ensureRemoteControllerSlot(slot, "remote slot claimed")
                     val newlyJoined = slot !in hostClaimedSlots
                     hostClaimedSlots = hostClaimedSlots + slot
@@ -1482,6 +1488,13 @@ class MainActivity : ComponentActivity() {
                 { claim -> runOnUiThread {
                     val slot = claim.playerSlot
                     if (!isCurrentSession(generation, code)) return@runOnUiThread staleSessionCallback("P$slot claim left", generation)
+                    if (ClaimLossPolicy.keepPeer(hostPeerStates[slot]?.name, slot in hostControlsClosed)) {
+                        // Do not cut off working video. A real exit closes the DataChannel at once,
+                        // a crash runs out the normal grace, and a new player replaces the seat.
+                        hostUnclaimedPeers[slot] = claim.joinerId
+                        Log.w(TAG, "P$slot CLAIM_LOST_PEER_KEPT: state=${hostPeerStates[slot]}")
+                        return@runOnUiThread
+                    }
                     hostClaimedSlots = hostClaimedSlots - slot
                     hostDisplayNames = hostDisplayNames - slot
                     cleanupHostRemoteSlot(slot, code, generation, "remote claim removed", rebuild = true)
@@ -1578,7 +1591,14 @@ class MainActivity : ComponentActivity() {
         rtc.onDataChannelStateChanged = { label, state -> runOnUiThread {
             if (!isCurrentHostPeer(slot, rtc, code, generation)) return@runOnUiThread
             Log.d(TAG, "P$slot DataChannel $label $state")
-            if (state == DataChannel.State.CLOSING || state == DataChannel.State.CLOSED) resetRemoteInput(slot, "DataChannel $state")
+            if (label == "droidlink-controls") {
+                if (state == DataChannel.State.OPEN) hostControlsClosed -= slot
+                else if (state == DataChannel.State.CLOSING || state == DataChannel.State.CLOSED) hostControlsClosed += slot
+            }
+            if (state == DataChannel.State.CLOSING || state == DataChannel.State.CLOSED) {
+                resetRemoteInput(slot, "DataChannel $state")
+                if (slot in hostUnclaimedPeers) cleanupHostRemoteSlot(slot, code, generation, "player left", rebuild = true)
+            }
         } }
         rtc.onConnectionStateChanged = { state -> runOnUiThread {
             if (!isCurrentHostPeer(slot, rtc, code, generation)) return@runOnUiThread staleSessionCallback("P$slot PeerConnection $state", generation)
@@ -1639,6 +1659,11 @@ class MainActivity : ComponentActivity() {
     private fun cleanupHostRemoteSlot(slot: Int, code: String, generation: Long, reason: String, rebuild: Boolean) {
         val rtc = hostRtcBySlot[slot] ?: return
         Log.d(TAG, "P$slot isolated cleanup started: reason=$reason")
+        hostControlsClosed -= slot
+        if (hostUnclaimedPeers.remove(slot) != null) {
+            hostClaimedSlots = hostClaimedSlots - slot
+            hostDisplayNames = hostDisplayNames - slot
+        }
         cancelHostDisconnectGrace(slot)
         cancelHostIceRestart(slot)
         if (hostRtc.sharedHostMedia() == null) {
@@ -1772,6 +1797,7 @@ class MainActivity : ComponentActivity() {
                 return@claimRemoteSlot
             }
             remoteSlotAssignment = assignment
+            firebase.keepGuestClaim(code, assignment, localParticipantMetadata())
             transitionJoinState(JoinSessionState.Negotiating, "P${assignment.playerSlot} assigned", "Player ${assignment.playerSlot} assigned - waiting for host...")
             firebase.listenForOffer(code, assignment.playerSlot, joinSlotOwner(assignment, generation), { offer ->
                 if (isCurrentSession(generation, code) && remoteSlotAssignment == assignment) {
@@ -2507,7 +2533,7 @@ class MainActivity : ComponentActivity() {
         // Remove the renderer sink while its receiver-owned VideoTrack and PeerConnection are still valid.
         detachRenderer(); remoteTrack = null
         hostRtcBySlot.filterKeys { it != RemotePlayerSlots.PLAYER_2 }.values.toSet().forEach(WebRtcManager::release)
-        hostRtcBySlot.clear()
+        hostRtcBySlot.clear(); hostUnclaimedPeers.clear(); hostControlsClosed.clear()
         hostRtc.close(); clientRtc.close()
         stopService(Intent(this, ScreenCaptureService::class.java))
         controllerBackends.forEach { (slot, backend) ->
