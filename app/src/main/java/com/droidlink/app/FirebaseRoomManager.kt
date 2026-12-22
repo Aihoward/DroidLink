@@ -158,11 +158,11 @@ class FirebaseRoomManager {
 
     /**
      * Restores this player's own seat after a dropped signaling connection. The server deletes the
-     * claim through onDisconnect, which then has to be registered again. Protected rooms are left
-     * alone because their rules do not allow a consumed invitation to claim a second time.
+     * claim through onDisconnect, which then has to be registered again.
      */
-    fun keepGuestClaim(code: String, assignment: RemoteSlotAssignment, metadata: MultiplayerParticipantMetadata) {
-        if (!SessionSecurityPolicy.validRoomCode(code) || FriendPolicy.protectedCode(code)) return
+    fun keepClaim(code: String, assignment: RemoteSlotAssignment, metadata: MultiplayerParticipantMetadata) {
+        if (!SessionSecurityPolicy.validRoomCode(code)) return
+        if (FriendPolicy.protectedCode(code)) return protectedAdmission.keep(code, assignment, metadata)
         val owner = claimOwner(assignment.joinerId)
         val claim = rooms.child(code).child("claims").child(assignment.playerSlot.toString())
         var held = false
@@ -327,19 +327,15 @@ class FirebaseRoomManager {
     fun listenForIceCandidates(code: String, slot: Int, side: String, owner: String, onCandidate: (String, String?, Int) -> Unit, onError: (String) -> Unit) {
         if (!validSignalTarget(code, slot) || !SessionSecurityPolicy.validSide(side)) return onError("Invalid ICE listener")
         val query = slotRef(code, slot).child("${side}Candidates")
-        val delivered = HashSet<String>()
+        val admission = IceAdmission()
         val listener = object : ChildEventListener {
             override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
-                if (delivered.size >= SessionSecurityPolicy.MAX_PENDING_ICE) {
-                    Log.w(TAG, "P$slot ICE candidate limit reached; extra signaling ignored")
-                    return
-                }
                 val candidate = snapshot.child("candidate").getValue(String::class.java) ?: return
                 val mid = snapshot.child("sdpMid").getValue(String::class.java)
                 val line = snapshot.child("sdpMLineIndex").getValue(Long::class.java)?.toInt() ?: return
                 val createdAt = snapshot.child("createdAt").getValue(Long::class.java) ?: return
-                if (!SessionSecurityPolicy.fresh(createdAt) || !SessionSecurityPolicy.validIce(candidate, mid, line) || !delivered.add("$mid|$line|$candidate")) {
-                    Log.w(TAG, "P$slot malformed, stale, or duplicate ICE candidate ignored")
+                if (!SessionSecurityPolicy.fresh(createdAt) || !SessionSecurityPolicy.validIce(candidate, mid, line) || !admission.accept("$mid|$line|$candidate", android.os.SystemClock.elapsedRealtime())) {
+                    Log.w(TAG, "P$slot malformed, stale, duplicate or excess ICE candidate ignored")
                     return
                 }
                 Log.d(TAG, "P$slot ICE candidate received: room=$code side=$side")

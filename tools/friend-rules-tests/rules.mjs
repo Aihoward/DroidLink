@@ -134,7 +134,17 @@ const hasAccess = [
   val(meta,"createdAt")+" > now - 7200000", val(room,"live")+" > now - 150000",
   "("+val(invited,"joined")+" === true ? "+val(invited,"recoverAt")+" > now - 45000 : ("+val(invited,"createdAt")+" > now - 120000 && "+prefs("auth.uid")+"))"
 ].join(" && ");
-const reader = "("+host+") || ("+hasAccess+")";
+// A seat pointer can only be written together with a real claim, and leaving deletes it. After a
+// dropped connection the claim is gone but the pointer remains, so that player may sit down again.
+const seat = at("root","friendSeats","auth.uid");
+const seated = [
+  user,at(meta,"host")+".isString()",linked("auth.uid",owner),val(seat,"code")+" === $code",
+  val(invited,"joined")+" === true",val(invited,"roomCode")+" === $code",
+  val(invited,"instance")+" === "+val(meta,"instance"),val(room,"live")+" > now - 150000"
+].join(" && ");
+// Any signed-in user may clear a room that is past its two-hour admission limit and has no live host.
+const abandoned = user+" && "+val(meta,"createdAt")+" <= now - 7200000 && (!"+at(room,"live")+".exists() || "+val(room,"live")+" <= now - 150000)";
+const reader = "("+host+") || ("+hasAccess+") || ("+seated+")";
 const nextSeat = at(after(4),"friendSeats","auth.uid");
 const nextInvite = at(after(4),"friendInvites","auth.uid",owner);
 const slotOwner = "("+host+") || ("+member+")";
@@ -150,7 +160,7 @@ const candidate = {
   createdAt:stamp,...other
 };
 rules.friendRooms = {$code:{
-  '.write':host+" && !newData.exists()",
+  '.write':"!newData.exists() && (("+host+") || ("+abandoned+"))",
   meta:{
     '.read':reader,
     '.write':user+" && $code.matches(/^0[0-9]{5}$/) && !data.parent().exists() && newData.child('host').val() === auth.uid && "+profile("auth.uid"),
@@ -164,7 +174,7 @@ rules.friendRooms = {$code:{
     '.read':reader,
     $slot:{
       '.read':member,
-      '.write':slot+" && ((("+member+") && !newData.exists()) || (!data.exists() && newData.exists() && "+hasAccess+"))",
+      '.write':slot+" && ((("+member+") && !newData.exists()) || (!data.exists() && newData.exists() && (("+hasAccess+") || ("+seated+"))))",
       '.validate':[
         "newData.hasChildren(['uid','joinerId','claimedAt','displayName','appVersion','protocolVersion','inviteAt'])",
         "newData.child('uid').val() === auth.uid",val('newData','appVersion')+" === "+val(meta,'appVersion'),

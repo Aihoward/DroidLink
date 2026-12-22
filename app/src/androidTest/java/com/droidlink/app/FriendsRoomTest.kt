@@ -4,7 +4,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
 import org.junit.Assert.*
@@ -21,6 +25,55 @@ class FriendsRoomTest {
             delay(80)
         }
         error("Timed out waiting for $label")
+    }
+
+    /** Records what the other side of the room sees while one SDK loses its connection. */
+    private class Watch(private val ref: DatabaseReference) : ValueEventListener {
+        val seen = mutableListOf<String?>()
+        init { ref.addValueEventListener(this) }
+        override fun onDataChange(snapshot: DataSnapshot) { seen += snapshot.value?.toString() }
+        override fun onCancelled(error: DatabaseError) = Unit
+        fun droppedAndReturned() = seen.lastOrNull() != null && seen.dropWhile { it == null }.contains(null)
+        fun close() = ref.removeEventListener(this)
+    }
+
+    @Test fun guestSeatReturnsAfterADroppedConnection() = runBlocking {
+        withContext(Dispatchers.Main) {
+            check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val app = FirebaseApp.initializeApp(context,FirebaseApp.getInstance().options,"observer-"+UUID.randomUUID())
+            val observer = FirebaseDatabase.getInstance(app).apply { useEmulator("127.0.0.1",9000) }
+            val manager = FirebaseRoomManager()
+            val metadata = MultiplayerParticipantMetadata("4.1",1,"Guest")
+            val created = CompletableDeferred<String>()
+            manager.createRoom(metadata,{created.complete(it)},{created.completeExceptionally(Exception(it))})
+            val code = withTimeout(8_000) { created.await() }
+            val watch = Watch(observer.getReference("rooms/$code/claims/2/joinerId"))
+            try {
+                val joined = CompletableDeferred<RemoteSlotAssignment>()
+                val joiner = UUID.randomUUID().toString()
+                manager.claimRemoteSlot(code,joiner,metadata,{joined.complete(it)},{joined.completeExceptionally(Exception(it))})
+                val seat = withTimeout(8_000) { joined.await() }
+                manager.keepClaim(code,seat,metadata)
+                eventually("claim visible") { watch.seen.lastOrNull() == joiner }
+                repeat(2) { round ->
+                    watch.seen.clear()
+                    DroidLinkFirebase.database.goOffline()
+                    eventually("claim dropped $round") { null in watch.seen }
+                    DroidLinkFirebase.database.goOnline()
+                    eventually("claim restored $round") { watch.seen.lastOrNull() == joiner }
+                }
+                manager.releaseRemoteSlot(code,seat)
+                eventually("deliberate leave") { watch.seen.last() == null }
+                delay(1_500)
+                assertNull("A player who left must not reappear",watch.seen.last())
+            } finally {
+                DroidLinkFirebase.database.goOnline()
+                watch.close()
+                manager.deleteRoom(code)
+                app.delete()
+            }
+        }
     }
 
     @Test fun manualGuestCodeSupportsThreeRemotePlayers() = runBlocking {
@@ -118,6 +171,24 @@ class FriendsRoomTest {
                 assertEquals(2,assignment.playerSlot)
                 val claims = DroidLinkFirebase.database.getReference("friendRooms/$code/claims")
                 assertEquals(guest.id,claims.child("2/uid").get().await().value)
+                // The player drops and returns to the same seat with the same session.
+                admission.keep(code,assignment,metadata.copy(displayName="Visitor"))
+                val seat = Watch(claims.child("2/joinerId"))
+                eventually("private claim visible") { seat.seen.lastOrNull() == assignment.joinerId }
+                database.goOffline()
+                eventually("private claim dropped") { seat.seen.last() == null }
+                database.goOnline()
+                eventually("private claim restored") { seat.seen.last() == assignment.joinerId }
+                // The host drops. The room and its player survive, and admission reopens.
+                val live = Watch(database.getReference("friendRooms/$code/claims/2/joinerId"))
+                DroidLinkFirebase.database.goOffline()
+                delay(1_500)
+                assertEquals(assignment.joinerId,live.seen.last())
+                DroidLinkFirebase.database.goOnline()
+                val heartbeat = DroidLinkFirebase.database.getReference("friendRooms/$code/live")
+                withTimeout(12_000) { while (!heartbeat.get().await().exists()) delay(100) }
+                live.close()
+                seat.close()
                 admission.release(code,assignment,recovery = true)
                 withTimeout(8_000) {
                     while (claims.child("2").get().await().exists()) delay(100)

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { before, beforeEach, after, test } from "node:test";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { ref, set, get, update, remove, query, orderByChild, limitToLast, orderByKey, limitToFirst, serverTimestamp } from "firebase/database";
+import { ref, set, get, update, remove, query, orderByChild, limitToLast, orderByKey, limitToFirst, serverTimestamp, onDisconnect, goOffline, goOnline } from "firebase/database";
 
 const A = "a".repeat(28), B = "b".repeat(28), C = "c".repeat(28);
 const path = (uid, other) => `friendLinks/${uid}/${other}`;
@@ -427,4 +427,88 @@ test("offline migration preserves peers and excludes ambiguous, blocked and stal
     assert.equal(result.changes[path(first,second)],undefined);
     assert.equal(result.changes[path(second,first)],undefined);
   }
+});
+
+const admin = work => env.withSecurityRulesDisabled(ctx=>work(ctx.database()));
+const adminRead = async key => { let value; await admin(async db=>{value=(await get(ref(db,key))).val()}); return value; };
+async function until(label, check) {
+  for (let i=0;i<100;i++) { if (await check()) return; await new Promise(r=>setTimeout(r,50)); }
+  assert.fail("Timed out: "+label);
+}
+async function sit(db=b, joinerId=B+"2", n=2) {
+  const invite=await read(db,invitePath(B));
+  return set(ref(db,base+"/claims/"+n),{uid:B,joinerId,inviteAt:invite.createdAt,claimedAt:serverTimestamp(),
+    appVersion:"4.1",protocolVersion:1,displayName:"Player 2"});
+}
+async function seatB() { await befriend(); await createProtected(); await offerInvite(); await claimSeat(b,B,2); }
+
+test("a dropped player gets the same private seat back without a new invitation",async()=>{
+  await seatB();
+  await remove(ref(b,base+"/claims/2"));
+  await assertFails(sit(c));
+  await assertFails(sit(b,B+"other"));
+  await assertFails(sit(b,B+"2",3));
+  await assertSucceeds(get(ref(b,base+"/claims/2")));
+  await assertSucceeds(sit());
+  await assertFails(claimSeat(b,B,3));
+  // Hours into a game, long after the invitation and the normal admission limit.
+  await admin(db=>set(ref(db,base+"/meta/createdAt"),Date.now()-10800000));
+  await remove(ref(b,base+"/claims/2"));
+  await assertSucceeds(sit());
+});
+test("a dropped player may return with a new session token but only once per seat",async()=>{
+  await seatB();
+  await remove(ref(b,base+"/claims/2"));
+  const invite=await read(b,invitePath(B)), joinerId=B+"new";
+  const claim={uid:B,joinerId,inviteAt:invite.createdAt,claimedAt:serverTimestamp(),appVersion:"4.1",protocolVersion:1,displayName:"P"};
+  await assertSucceeds(write(b,{[base+"/claims/2"]:claim,["friendSeats/"+B]:{code,slot:"2",joinerId}}));
+  await assertFails(write(b,{[base+"/claims/3"]:claim,["friendSeats/"+B]:{code,slot:"3",joinerId}}));
+});
+for (const reason of ["left","blocked","unfriended","host offline","room closed","seat taken"]) {
+  test("a private seat cannot be restored after: "+reason,async()=>{
+    await seatB();
+    if (reason==="left") await write(b,{[base+"/claims/2"]:null,["friendSeats/"+B]:null});
+    else await remove(ref(b,base+"/claims/2"));
+    const invite=await adminRead(invitePath(B));
+    if (reason==="blocked") await block(a,A,B);
+    if (reason==="unfriended") await unlink(a,A,B,await read(a,path(A,B)));
+    if (reason==="host offline") await remove(ref(a,base+"/live"));
+    if (reason==="room closed") await remove(ref(a,base));
+    if (reason==="seat taken") await admin(db=>set(ref(db,base+"/claims/2"),{uid:C,joinerId:C}));
+    await assertFails(set(ref(b,base+"/claims/2"),{uid:B,joinerId:B+"2",inviteAt:invite.createdAt,
+      claimedAt:serverTimestamp(),appVersion:"4.1",protocolVersion:1,displayName:"P"}));
+  });
+}
+test("a real host disconnect pauses a private room and keeps its players",async()=>{
+  await seatB();
+  await onDisconnect(ref(a,base+"/live")).remove();
+  goOffline(a);
+  try { await until("live removed",async()=>await adminRead(base+"/live")===null); }
+  finally { goOnline(a); }
+  const room=await adminRead(base);
+  assert.equal(room.meta.host,A);
+  assert.equal(room.claims[2].uid,B);
+  await assertSucceeds(set(ref(a,base+"/live"),serverTimestamp()));
+  await assertSucceeds(set(ref(a,base+"/slots/2/offer"),"placeholder restarted offer"));
+});
+test("a real guest disconnect deletes the claim even though the player comes straight back",async()=>{
+  const claim="rooms/123456/claims/2";
+  const drop=env.unauthenticatedContext().database();
+  await set(ref(guest,"rooms/123456/status"),"waiting");
+  await set(ref(drop,claim),{joinerId:"one"});
+  await onDisconnect(ref(drop,claim)).remove();
+  goOffline(drop); goOnline(drop);
+  await until("claim removed",async()=>await adminRead(claim)===null);
+  await assertSucceeds(set(ref(drop,claim),{joinerId:"one"}));
+  assert.equal((await adminRead(claim)).joinerId,"one");
+});
+test("only an old private room without a host can be cleared by someone else",async()=>{
+  await createProtected();
+  await assertFails(remove(ref(c,base)));
+  await admin(db=>set(ref(db,base+"/meta/createdAt"),Date.now()-7300000));
+  await assertFails(remove(ref(c,base)));
+  await remove(ref(a,base+"/live"));
+  await assertFails(remove(ref(guest,base)));
+  await assertFails(remove(ref(c,base+"/meta")));
+  await assertSucceeds(remove(ref(c,base)));
 });

@@ -319,7 +319,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun failJoinAndRelease(message: String) {
-        cleanupSession(deleteHostRoom = false)
+        // The player did not choose to leave, so keep a private seat recoverable for a retry.
+        cleanupSession(deleteHostRoom = false, recovering = true)
         transitionJoinState(JoinSessionState.Failed, "join timeout", "Connection failed: $message")
     }
 
@@ -839,7 +840,11 @@ class MainActivity : ComponentActivity() {
                 else -> "CONNECTION FAILED"
             },
             friendlyStatus(clientStatus),
-            onRetry = { if (lastJoinRoomCode.isNotEmpty() && code.isBlank()) startJoin(lastJoinRoomCode) else onConnect() },
+            onRetry = { if (lastJoinRoomCode.isNotEmpty() && code.isBlank()) {
+                rejoinBudget.reset()
+                // A used invitation cannot be accepted twice. Ask for the same private seat back.
+                startJoin(lastJoinRoomCode, recovery = FriendPolicy.protectedCode(lastJoinRoomCode))
+            } else onConnect() },
             onBack = onBack
         )
     }
@@ -1797,7 +1802,7 @@ class MainActivity : ComponentActivity() {
                 return@claimRemoteSlot
             }
             remoteSlotAssignment = assignment
-            firebase.keepGuestClaim(code, assignment, localParticipantMetadata())
+            firebase.keepClaim(code, assignment, localParticipantMetadata())
             transitionJoinState(JoinSessionState.Negotiating, "P${assignment.playerSlot} assigned", "Player ${assignment.playerSlot} assigned - waiting for host...")
             firebase.listenForOffer(code, assignment.playerSlot, joinSlotOwner(assignment, generation), { offer ->
                 if (isCurrentSession(generation, code) && remoteSlotAssignment == assignment) {

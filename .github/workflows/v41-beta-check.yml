@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'feat/v4.1-recovery-friends'
+      - 'feat/v4.1-takeover'
   pull_request:
     branches:
       - 'release/v4.0-stable'
@@ -29,13 +30,58 @@ jobs:
       - name: Install SDK and NDK for compilation checks
         run: |
           sdkmanager "ndk;27.0.12077973"
-          if ! sdkmanager --channel=3 "platforms;android-37"; then
+          sdkmanager --channel=3 --list | grep -i "platforms;android-3[7-9]" || true
+          if ! sdkmanager --channel=3 "platforms;android-37.0" && ! sdkmanager --channel=3 "platforms;android-37"; then
             echo "::warning::API 37 unavailable on hosted runner. Checking source against API 36 only; this is not a production build."
             sdkmanager "platforms;android-36"
             sed -i 's/version = release(37)/version = release(36)/;s/targetSdk = 37/targetSdk = 36/' app/build.gradle.kts
           fi
       - name: Test and check the stable release source
         run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:lintRelease :app:compileReleaseKotlin
+  friends-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: 'false'
+      - name: Install SDK and NDK
+        run: |
+          sdkmanager "ndk;27.0.12077973"
+          if ! sdkmanager --channel=3 "platforms;android-37.0" && ! sdkmanager --channel=3 "platforms;android-37"; then
+            sdkmanager "platforms;android-36"
+            sed -i 's/version = release(37)/version = release(36)/;s/targetSdk = 37/targetSdk = 36/' app/build.gradle.kts
+          fi
+      - name: Allow the Android emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the local-emulator test app
+        run: chmod +x gradlew && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      # The test app talks only to loopback Firebase emulators. It is never uploaded or published.
+      - name: Test Friends and room seats on Android 14
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: >-
+            adb reverse tcp:9000 tcp:9000 &&
+            adb reverse tcp:9099 tcp:9099 &&
+            npx --yes firebase-tools@16.0.1 emulators:exec --only database,auth --project demo-droidlink
+            "./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.droidlink.app.FriendsRoomTest,com.droidlink.app.FriendsSmokeTest"
   firebase-rules:
     runs-on: ubuntu-24.04
     steps:
