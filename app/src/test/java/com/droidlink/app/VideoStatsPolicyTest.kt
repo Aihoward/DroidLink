@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoStatsPolicyTest {
+    @Test fun distantHealthyConnectionDoesNotLoseQualityJustBecauseOfPing() {
+        val target = VideoQualityPolicy.sharperTarget(60, 0)
+        assertEquals(VideoPressure.HEALTHY, VideoQualityPolicy.senderPressure(
+            target, 60.0, 60.0, 5.0, "none", 300.0, 2.0, 0.0, 20_000_000.0))
+        // Real congestion must still trigger protection at the same RTT.
+        assertEquals(VideoPressure.SEVERE, VideoQualityPolicy.senderPressure(
+            target, 60.0, 60.0, 5.0, "bandwidth", 300.0, 2.0, 10.0, 1_000_000.0))
+    }
+
     @Test fun bitrateUsesByteDeltaAndMillisecondInterval() {
         assertEquals(3_200_000L, VideoStatsPolicy.bitrateBps(2_500_000L, 500_000L, 5_000L))
     }

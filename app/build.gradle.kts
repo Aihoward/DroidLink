@@ -10,11 +10,13 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.droidlink.app"
+        // Permanent identity of the published 4.0 Stable app. All future
+        // releases update this package with the same production signing key.
+        applicationId = "com.droidlink.app.stable"
         minSdk = 29
         targetSdk = 37
         versionCode = 48
-        versionName = "4.1-beta"
+        versionName = "4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK:=src/main/jni/Application.mk" } }
@@ -34,26 +36,11 @@ android {
     }
 
     buildTypes {
-        debug {
-            applicationIdSuffix = ".ghost"
-            versionNameSuffix = "-ghost-dev"
-        }
         release {
-            // Stable 4.0+ has its own permanent identity beside legacy 3.7 and Ghost.
-            applicationIdSuffix = ".stable"
             signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false
             }
-        }
-        create("ghost") {
-            initWith(getByName("release"))
-            applicationIdSuffix = ".ghost"
-            // Keep the existing Ghost signing identity so installation is an
-            // in-place update, preserving its saved profile beside stable 3.7.
-            signingConfig = signingConfigs.getByName("debug")
-            isDebuggable = false
-            matchingFallbacks += "release"
         }
     }
     compileOptions {

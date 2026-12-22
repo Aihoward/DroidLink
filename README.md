@@ -19,7 +19,7 @@
 
 DroidLink connects two Android devices for remote gameplay. The host shares game video and audio while the joining device receives the stream and sends controller input over WebRTC.
 
-DroidLink 4.0 Stable installs alongside 3.7 and Ghost. Everyone in a room must run the same app version.
+DroidLink updates retain the 4.0 Stable package and signing identity, so they install over that app and preserve its saved data. Everyone in a room must run the same app version.
 
 ## Features
 
@@ -36,9 +36,11 @@ DroidLink 4.0 Stable installs alongside 3.7 and Ghost. Everyone in a room must r
 
 ## Download
 
-Download [DroidLink 4.0 Stable](https://github.com/Aihoward/DroidLink/releases/tag/v4.0) on both devices. Open the APK and save your profile in the new app. Keep 3.7 and Ghost installed if you want to keep their local profiles and settings. Those apps store data separately.
+4.1 is in preparation in [the existing update pull request](https://github.com/Aihoward/DroidLink/pull/16), adding friends, room invitations and connection/video recovery. It will update the installed stable app; it is not a separate app. The link below remains the current published release until signing and service checks are complete.
 
-For Obtainium, track the stable APK from `Aihoward/DroidLink` using the new package ID `com.droidlink.app.stable`. Verify that ID before approving a change. Future stable updates use this package and signing certificate.
+Download the [latest published stable release](https://github.com/Aihoward/DroidLink/releases/latest) on both devices. Install updates over DroidLink 4.0 Stable without uninstalling or clearing its data. Legacy 3.7 and Ghost packages are historical separate apps; new updates target the existing stable app only.
+
+For Obtainium, keep tracking the stable APK from `Aihoward/DroidLink` with package ID `com.droidlink.app.stable`. Updates retain this package and signing certificate.
 
 > Android may warn about installing apps from outside Google Play. Only download DroidLink APKs from this official repository.
 

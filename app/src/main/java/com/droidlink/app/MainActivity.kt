@@ -1604,6 +1604,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun configureHostPeer(slot: Int, rtc: WebRtcManager, code: String, generation: Long) {
+        if (slot == RemotePlayerSlots.PLAYER_2) rtc.onScreenCaptureStopped = { runOnUiThread {
+            if (isCurrentHostPeer(slot, rtc, code, generation)) {
+                // A dead projection cannot be repaired by rejoining its peers.
+                // Delete the room so joiners leave instead of repeatedly joining black video.
+                cleanupSession(deleteHostRoom = true)
+                captureStatus = "Screen sharing stopped"
+                hostStatus = "Android stopped screen sharing. Keep the O3 awake, then host again and allow screen sharing."
+            }
+        } }
         rtc.onControlMessageReceived = { message -> handleControlMessage(slot, rtc, message) }
         rtc.onAudioStatus = { status -> if (slot == RemotePlayerSlots.PLAYER_2) runOnUiThread { audioStatus = status } }
         rtc.onDiagnostics = { update ->

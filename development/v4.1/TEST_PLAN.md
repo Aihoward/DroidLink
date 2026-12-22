@@ -1,6 +1,6 @@
-# DroidLink 4.1 beta — recovery and friends
+# DroidLink 4.1 — recovery and friends update
 
-Base: 4.0 Stable (not the main branch's legacy 3.7 source). Stable application ID and release signing configuration are unchanged. The beta version is 4.1-beta; two test devices must use the same build variant.
+Base: 4.0 Stable (not the main branch's legacy 3.7 source). This is a normal 4.1 update to `com.droidlink.app.stable`, code 48, using the existing 4.0 Stable signing certificate. Both devices must use the same signed stable update. Ghost/separate-package variants and their build/install/publish paths are retired. See `STABLE_RELEASE.md` for signing and publication requirements.
 
 ## Changes and release gates
 
@@ -15,15 +15,19 @@ Base: 4.0 Stable (not the main branch's legacy 3.7 source). Stable application I
 1. In a **staging Firebase project** configured for the app, enable Authentication → Anonymous provider. Firebase setup must have a valid API key. For local staging, supply the staging Android Firebase resource values in place of the local app/src/main/res/values/firebase_config.xml values (do not commit that config). Both room signaling and friends use the same configured default database. Never include private credentials in Git.
 2. Run the rules tests against the local Firebase Realtime Database emulator before deploying anything (see tools/friend-rules-tests/README.md). The new rules isolate and protect social paths; the existing unauthenticated six-digit room rules are deliberately unchanged.
 3. Deploy the reviewed database.rules.json to staging only. Verify 4.0 room code behavior remains unchanged.
-4. Build and install the same variant on both devices. Do not overwrite a production stable install with a different signing key.
+4. Build the release with the original stable signing key, verify its certificate, then update both devices in place. Never substitute a debug key or uninstall/clear the stable app.
 
 ## Commands
 
-    ./gradlew :app:testDebugUnitTest :app:assembleDebug
+    ./gradlew :app:testDebugUnitTest :app:lintRelease :app:compileReleaseKotlin
 
-Install with the existing development workflow. Network and physical Android devices are required to validate streaming.
+After signing credentials are configured, use `:app:assembleRelease` and verify the APK with `tools/Verify-StableApk.ps1`. Network and physical Android devices are required to validate streaming. Do not assemble/publish a separate test app.
 
 ## Physical device checklist
+
+- Scrcpy regression: host on the Odin main display and mirror display 0 to the PC. Disconnect/reconnect only the PC mirror while a second Android device joins over Wi-Fi. Check video/audio/controller continuity. Repeat with virtual-display mirroring using `--no-vd-destroy-content`; record whether Android moves/restarts the game. Do not treat a removed game/display as a network failure.
+- Rotate or resize the captured region: capture must retain the correct aspect ratio/even dimensions and existing sender tracks. End screen sharing with Android's own stop control: the host must close the dead room, release controllers, and explain that hosting requires fresh consent. Verify deliberate session cleanup does not report a spurious capture failure.
+- Compare quality under healthy high-RTT WAN against low-bandwidth/loss/encoder overload: distance alone must not trigger automatic quality reduction. Confirm the resolution-first sender setting does not cause excessive FPS loss or delay under dual scrcpy/DroidLink encoding; compare against the published 4.0 build before accepting performance claims.
 
 - Compare 4.0/4.1 on the Odin 3 plus a second Android device over LAN and normal WAN/relay, playing a fast-moving game for 30 minutes per preset. Record decoded FPS, packet loss, RTT, jitter, bitrate, and time to recover.
 - While playing, briefly interrupt Wi-Fi, switch networks, throttle bandwidth, and restore it. Verify the other players and the host capture continue. The joiner should recover or show a useful retry, never remain on a frozen Measuring indefinitely.
@@ -34,5 +38,7 @@ Install with the existing development workflow. Network and physical Android dev
 - Confirm controller navigation and small-screen layout.
 
 ## Status
+
+Local Windows follow-up (2026-12-21): `:app:testDebugUnitTest :app:lintGhost :app:assembleGhost` passed using the configured API 37 toolchain. 128 JVM tests, zero failures/errors; Ghost lint zero errors, 49 warnings, one hint. Signed non-debuggable Ghost APK verified as com.droidlink.app.ghost, 4.1-beta/code 48. Added projection-stop room cleanup, captured-region resize handling, resolution-first sender preference, a full-resolution 30 FPS Low Latency fallback, and removal of absolute RTT as a standalone quality-degradation trigger. No device installation, two-device scrcpy regression, latency measurement, new friends-service validation, or production deployment was performed in this follow-up. Owner requested a test build for later. The older environment limitations below describe the earlier checkpoint.
 
 Source and unit tests added. Firebase emulator rules integration test passed in GitHub Actions. Android compilation and physical-device testing remain release gates. The development environment could not download the Gradle distribution. See beta CI checks for current results; do not publish a release or production database rules until all gates pass.

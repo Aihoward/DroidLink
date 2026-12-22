@@ -1,4 +1,6 @@
 @echo off
+echo Retired: this helper installs a debug test app. Use the signed stable update and its release checks.
+exit /b 1
 setlocal EnableExtensions
 rem Opt-in live Firebase/TURN smoke test for the Ghost app. Creates and deletes one temporary room.
 set "CHAT=C:\Users\campe\Documents\Codex\2026-12-16\new-chat"

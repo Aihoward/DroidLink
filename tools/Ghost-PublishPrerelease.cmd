@@ -1,4 +1,6 @@
 @echo off
+echo Retired: separate Ghost APKs must not be built or published. Use the stable release workflow.
+exit /b 1
 setlocal
 rem Publishes the Ghost test build as a GitHub PRE-RELEASE. Pushes branch + tag only; never touches main.
 set "CHAT=C:\Users\campe\Documents\Codex\2026-12-16\new-chat"

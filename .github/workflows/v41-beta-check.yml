@@ -1,4 +1,4 @@
-name: DroidLink 4.1 beta checks
+name: DroidLink stable update checks
 
 on:
   push:
@@ -34,8 +34,8 @@ jobs:
             sdkmanager "platforms;android-36"
             sed -i 's/version = release(37)/version = release(36)/;s/targetSdk = 37/targetSdk = 36/' app/build.gradle.kts
           fi
-      - name: Test and compile beta
-        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Test and check the stable release source
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:lintRelease :app:compileReleaseKotlin
   firebase-rules:
     runs-on: ubuntu-24.04
     steps:

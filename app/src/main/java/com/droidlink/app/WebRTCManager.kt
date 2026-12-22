@@ -36,6 +36,7 @@ class WebRtcManager(private val context: Context) {
     var onIceCandidateReady: ((IceCandidate) -> Unit)? = null
     var onDiagnostics: ((BetaDiagnostics) -> Unit)? = null
     var onAudioStatus: ((String) -> Unit)? = null
+    var onScreenCaptureStopped: (() -> Unit)? = null
     var onDataChannelStateChanged: ((String, DataChannel.State) -> Unit)? = null
     var onIceGatheringStateChanged: ((PeerConnection.IceGatheringState) -> Unit)? = null
 
@@ -904,7 +905,33 @@ class WebRtcManager(private val context: Context) {
         val currentFactory = factory ?: error("WebRTC factory has not been initialized")
         val currentPeer = peer ?: error("PeerConnection has not been created")
         check(screenCapturer == null) { "Screen capture is already active" }
-        screenCapturer = ScreenCapturerAndroid(permissionData, object : MediaProjection.Callback() { override fun onStop() { Log.d(TAG, "Screen capture projection stopped") } })
+        lateinit var capturer: ScreenCapturerAndroid
+        capturer = ScreenCapturerAndroid(permissionData, object : MediaProjection.Callback() {
+            override fun onStop() {
+                if (closed || screenCapturer !== capturer) return
+                Log.w(TAG, "HOST_CAPTURE_STOPPED: Android ended the projection; fresh screen-sharing permission is required")
+                onScreenCaptureStopped?.invoke()
+            }
+
+            override fun onCapturedContentResize(width: Int, height: Int) {
+                if (closed || screenCapturer !== capturer) return
+                val size = CaptureResizePolicy.target(width, height, adaptiveProfile, baseCaptureWidth, baseCaptureHeight) ?: return
+                try {
+                    // Resize the existing virtual display, never reuse a projection consent token.
+                    // Keep the shared VideoSource/track so every player's sender remains attached.
+                    capturer.changeCaptureFormat(size.first, size.second, baseCaptureFps)
+                    screenSource?.adaptOutputFormat(size.first, size.second, baseCaptureFps)
+                    baseCaptureWidth = size.first
+                    baseCaptureHeight = size.second
+                    updateDiagnostics { copy(captureResolution = "${size.first}×${size.second}") }
+                    Log.d(TAG, "HOST_CAPTURE_RESIZED: source=${width}x$height capture=${size.first}x${size.second}")
+                } catch (error: Exception) {
+                    Log.e(TAG, "HOST_CAPTURE_RESIZE_FAILED", error)
+                    onScreenCaptureStopped?.invoke()
+                }
+            }
+        })
+        screenCapturer = capturer
         textureHelper = SurfaceTextureHelper.create("DroidLinkScreenCapture", eglBase.eglBaseContext)
         screenSource = currentFactory.createVideoSource(true)
         screenSource!!.adaptOutputFormat(width, height, fps)
@@ -980,14 +1007,11 @@ class WebRtcManager(private val context: Context) {
     }
 
     private fun configureVideoSender(sender: RtpSender, profile: String, fps: Int) {
-        val lowLatency = profile != "Sharper Video"
         val startBitrate = when (profile) { "Low Latency" -> 2_500_000; "Sharper Video" -> 10_000_000; else -> 3_500_000 }
         val maxBitrate = when (profile) { "Low Latency" -> 3_500_000; "Sharper Video" -> 18_000_000; else -> VideoQualityPolicy.autoTarget(fps, 0).maxBitrateBps }
-        val degradationPreference = if (lowLatency) {
-            RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
-        } else {
-            RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
-        }
+        // Let the explicit per-sender policy reduce FPS before resolution. The
+        // previous preference allowed WebRTC to downscale independently first.
+        val degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         val parameters = sender.parameters
         parameters.degradationPreference = degradationPreference
         parameters.encodings.forEach { encoding ->
@@ -1083,11 +1107,7 @@ class WebRtcManager(private val context: Context) {
             "Auto", "Balanced" -> VideoQualityPolicy.autoTarget(baseCaptureFps, nextLevel)
             else -> VideoQualityPolicy.lowLatencyTarget(baseCaptureFps, nextLevel)
         }
-        val degradationPreference = if (adaptiveProfile != "Sharper Video") {
-            RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
-        } else {
-            RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
-        }
+        val degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
         val parameters = sender.parameters
         parameters.degradationPreference = degradationPreference
         // Capture is shared by every player. Adapt the individual sender, never
@@ -1160,6 +1180,7 @@ class WebRtcManager(private val context: Context) {
         onIceCandidateReady = null
         onDiagnostics = null
         onAudioStatus = null
+        onScreenCaptureStopped = null
         onDataChannelStateChanged = null
         onIceGatheringStateChanged = null
         statsHandler?.removeCallbacksAndMessages(null)

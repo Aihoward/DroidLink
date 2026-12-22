@@ -1,4 +1,6 @@
 @echo off
+echo Retired: separate Ghost APKs must not be built or installed. Use the stable release workflow.
+exit /b 1
 setlocal EnableExtensions
 rem Project Ghost: build, test, and reinstall the separate Ghost debug app.
 rem Never touches stable com.droidlink.app. No push, no publish.

@@ -181,7 +181,7 @@ object VideoQualityPolicy {
     fun lowLatencyTarget(baseFps: Int, level: Int): VideoAdaptationTarget = when (level.coerceIn(0, 3)) {
         0 -> VideoAdaptationTarget(3_500_000, baseFps, 1.0, 3_000_000.0)
         1 -> VideoAdaptationTarget(2_750_000, minOf(baseFps, 45), 1.0, 2_250_000.0)
-        2 -> VideoAdaptationTarget(2_000_000, minOf(baseFps, 40), 4.0 / 3.0, 1_600_000.0)
+        2 -> VideoAdaptationTarget(2_000_000, minOf(baseFps, 30), 1.0, 1_600_000.0)
         else -> VideoAdaptationTarget(1_500_000, minOf(baseFps, 30), 1.5, 1_100_000.0)
     }
 
@@ -191,16 +191,18 @@ object VideoQualityPolicy {
         captureFps: Double?,
         averageEncodeTimeMs: Double?,
         qualityLimitationReason: String?,
-        rttMs: Double?,
+        @Suppress("UNUSED_PARAMETER") rttMs: Double?,
         jitterMs: Double?,
         recentLossPercent: Double?,
         availableSendBps: Double?
     ): VideoPressure {
         val reason = qualityLimitationReason?.lowercase()
-        val severe = (recentLossPercent ?: 0.0) >= 8.0 || (rttMs ?: 0.0) >= 250.0 ||
+        // Absolute RTT includes distance and relay routing. Lowering resolution
+        // cannot fix that, and used to keep otherwise healthy WAN video blurry.
+        val severe = (recentLossPercent ?: 0.0) >= 8.0 ||
             (jitterMs ?: 0.0) >= 60.0 || (availableSendBps != null && availableSendBps < 2_000_000.0)
         if (severe) return VideoPressure.SEVERE
-        if (reason == "bandwidth" || (recentLossPercent ?: 0.0) >= 3.0 || (rttMs ?: 0.0) >= 150.0 ||
+        if (reason == "bandwidth" || (recentLossPercent ?: 0.0) >= 3.0 ||
             (jitterMs ?: 0.0) >= 30.0 || (availableSendBps != null && availableSendBps < target.minimumHealthyBandwidthBps)
         ) return VideoPressure.BANDWIDTH
 
@@ -213,7 +215,7 @@ object VideoQualityPolicy {
         val fpsHealthy = encodedFps == null || encodedFps >= target.maxFps * 0.82
         val encodeHealthy = averageEncodeTimeMs == null || averageEncodeTimeMs < frameBudgetMs * 0.70
         val networkHealthy = (recentLossPercent == null || recentLossPercent < 1.0) &&
-            (rttMs == null || rttMs < 100.0) && (jitterMs == null || jitterMs < 20.0) &&
+            (jitterMs == null || jitterMs < 20.0) &&
             (availableSendBps == null || availableSendBps >= target.minimumHealthyBandwidthBps)
         return if ((reason == null || reason == "none") && fpsHealthy && encodeHealthy && networkHealthy) {
             VideoPressure.HEALTHY
