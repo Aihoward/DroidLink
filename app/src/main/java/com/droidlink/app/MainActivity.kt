@@ -1453,7 +1453,7 @@ class MainActivity : ComponentActivity() {
             }
             activeSessionId = code
             hostRoomCode = code
-            hostStatus = if (BuildConfig.FRIENDS_ENABLED) "Preparing local connection…" else "Loading TURN credentials..."
+            hostStatus = if (TurnServerManager.relayDisabled) "Preparing local connection…" else "Loading TURN credentials..."
             player2Classification = "Unknown"
             controllerBackends.values.forEach(ControllerBackend::close)
             controllerBackends.clear()
@@ -1859,7 +1859,7 @@ class MainActivity : ComponentActivity() {
         } }
         clientRtc.onIceCandidateReady = { candidate -> if (isCurrentSession(generation, code)) firebase.saveIceCandidate(code, slot, "client", candidate.sdp, candidate.sdpMid, candidate.sdpMLineIndex) { error -> runOnUiThread { if (!joinSessionState.showsActiveSession) clientStatus = "ICE save error: $error" else Log.w(TAG, "Late P$slot ICE save error ignored after connection: $error") } } else staleSessionCallback("local ICE", generation) }
         transitionJoinState(JoinSessionState.Negotiating, "preparing PeerConnection",
-            if (BuildConfig.FRIENDS_ENABLED) "Preparing local connection…" else "Loading TURN credentials...")
+            if (TurnServerManager.relayDisabled) "Preparing local connection…" else "Loading TURN credentials...")
         clientRtc.createPeerConnection(false, onSuccess = {
             if (!isCurrentSession(generation, code)) { staleSessionCallback("PeerConnection created", generation); return@createPeerConnection }
             firebase.listenForIceCandidates(code, slot, "host", joinSlotOwner(assignment, generation), { c, mid, line -> clientRtc.addIceCandidate(c, mid, line) }, { error -> runOnUiThread { if (!joinSessionState.showsActiveSession) clientStatus = "ICE listen error: $error" else Log.w(TAG, "Late P$slot ICE listener error ignored after connection: $error") } })
