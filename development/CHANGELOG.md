@@ -1,5 +1,11 @@
 # Development changelog
 
+## 22 December 2026: RC1 testing handoff
+
+- Reviewed the active takeover branch at `4e2f655` and both the last code CI run 38 and newer run 43. All three jobs succeeded, including release packaging/checker in run 43. No app-code changes since `32a4f69`.
+- Owner confirmed hardware testing has not started and requested RC1 stay unchanged. Updated the status, test results, roadmap and tester handoff; no new build or release, production change, or local test run.
+- Next: preserve the existing installation, collect 4.0 baseline when available and run the numbered RC1 hardware cases. Keep all unrun gates open.
+
 ## 22 December 2026: Claude takeover
 
 Recovered 10 unpushed Codex commits and one uncommitted change set. Nothing was discarded.
