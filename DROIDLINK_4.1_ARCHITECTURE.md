@@ -1,10 +1,41 @@
 # DroidLink 4.1 · Friends architecture
 
-**Phase 1 review · 22 December 2026**
+**22 December 2026 · Local implementation on `feat/v4.1-friends`**
+The [roadmap](DROIDLINK_4.1_ROADMAP.md) and [progress log](DROIDLINK_4.1_PROGRESS.md) track release gates. The original repository audit follows the current design. Line numbers in that audit refer to the old PR head.
 
-The first half describes the source at [a4abba7](https://github.com/Aihoward/DroidLink/tree/a4abba7ff6f161330c06ad27bba50474d7506c36). The design below it awaits approval. The [roadmap](DROIDLINK_4.1_ROADMAP.md) gives the sequence and acceptance tests. The [progress log](DROIDLINK_4.1_PROGRESS.md) records checks performed.
+## Current design
 
-## What exists
+### Cost and build boundary
+
+`app/build.gradle.kts` retains `com.droidlink.app.stable`, version 4.1 / 48. It adds a coroutine adapter to the existing Auth and RTDB dependencies. `BuildConfig.FRIENDS_LOCAL` is true only in debug. `app/src/debug/res/values/firebase_config.xml` points to the demo project. `LocalFirebaseApplication.kt` redirects Auth to loopback on 9099. `DroidLinkFirebase.kt` retains one Database instance redirected to 9000. Debug permits cleartext only on configured loopback hosts and skips remote TURN credential requests. The debug test topology uses ADB reverse and direct local ICE.
+
+Release uses the original signaling configuration and relay path. It hides Friends, skips social setup and rejects a request to create a protected room. Switching the debug flag in release would violate its emulator-only assumption. A separate explicit staged configuration, verified service rules and approval are needed before enabling any live social connection. See [cost limits](DROIDLINK_4.1_SECURITY_REVIEW.md).
+
+### UI and state
+
+Source paths below are relative to `app/src/main/java/com/droidlink/app/`. `MainActivity` owns the existing menu, `LocalProfileStore`, room manager and a lazy `FriendsRepository`. Compose observes one immutable `FriendState`. `FriendsContent.kt` provides five tabs, dialogs, text input, focus controls and page actions. Friends uses existing colors and initials for remote avatars. Local pictures stay under the original profile directory.
+
+Opening the section without prior consent shows Connect. `start()` reuses the current UID or enrolls a synthetic anonymous account after explicit action. The remembered opt-in restores an existing identity. `link()` upgrades that identity to email/password. Auth handles verification and reset. `signOut()` closes subscriptions, clears transient graph state and preserves the local profile. Public name revisions protect concurrent changes.
+
+### Trust and availability
+
+`FriendsRepository` issues multi-location updates. Generated RTDB rules validate caller identity, immutable endpoints, both proposed mirrors, blocks, recipient settings and rate tickets. All reads are scoped to known keys or bounded owner queries. `FriendPolicy.kt` centralizes local validation, ordering inputs, freshness and state priority. See the [schema](DROIDLINK_4.1_DATABASE_SCHEMA.md) for fields, access and timing.
+
+`surface()` and `setActive()` control roster listeners, alerts and presence. The app listens to names and eligible presence on the current page. Status priority across the five newest connections is quiet, hosting, multiplayer, busy, available, then offline or hidden. Reconnect writes a new connection record. Heartbeats use server time. Local expiry removes stale status without database polling. Social listeners do not call the global offline API during play.
+
+The idle inbox uses separate indexed streams for recent requests or acceptances and invitations. Active sessions suppress alerts and detach incoming invite listeners. Returning to the menu rechecks freshness. Up to 128 reviewed event keys per identity are remembered in app-private preferences. No Android notification service or push token collection was added. [FCM delivery](https://firebase.google.com/docs/cloud-messaging/server-environment) needs a trusted sender. No such sender is provisioned for this feature. A future implementation must honor [Android notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission), preferences, token retirement and background limits.
+
+### Reusing multiplayer
+
+1. `startHost()` calls `FirebaseRoomManager.createRoom()`. Ordinary codes stay under `rooms`. The opt-in switch selects `FriendRoomAdmission.create()` and an isolated `friendRooms` record. The existing public parent grant makes nesting private records under `rooms` unsafe.
+2. The host uses the same screen permission, capture and `publishInitialHostOffers()` path. The picker sends an expiring invite only for an accepted available friend. The server requires an offered, unclaimed seat. Sending claims no slot.
+3. `acceptInvite()` and an idle session-generation check enter the existing `startJoin()` with the exact invitation. `claimRemoteSlot()` delegates protected admission and otherwise keeps the guest transaction. `RemotePlayerSlots` chooses P2, P3 or P4. Rules commit the seat, token and consumed invitation together.
+4. The same offer listener, host and client ICE callbacks, answer handling, `WebRtcManager`, renderer and controller backends take over. No changes to codec, capture, input injection or game emulator integrations were needed.
+5. `cleanupSession()` releases the assignment by token. `recoverJoin()` permits a single bounded replacement for a matching release. A normal exit grants no re-entry. Cold guest transactions retry against the server and a stale release cannot remove a different occupant.
+
+## Historical audit at [a4abba7](https://github.com/Aihoward/DroidLink/tree/a4abba7ff6f161330c06ad27bba50474d7506c36)
+
+The following findings describe the initial source before this branch's changes. The [test report](DROIDLINK_4.1_TEST_REPORT.md) records the new evidence.
 
 | Source | Evidence | Consequence |
 | --- | --- | --- |
@@ -51,65 +82,3 @@ The audit covered the 208 tracked files at the PR tip, including a tree-wide inv
 The app declares JUnit 4.13.2, AndroidX JUnit, Espresso and Compose UI test dependencies. The 27 JVM test files cover policy, profiles, slots, version compatibility, input, media and recovery. `FriendPolicyTest.kt` has three tests for ID checks, expiry and relationship membership. The eight instrumentation files include local video and controller loopback experiments and an opt-in live service suite. There is no automated end-to-end Friends UI journey. `tools/friend-rules-tests/social.test.mjs` contains one Node scenario with synthetic identities. It intentionally accepts an invite to a room created by an unauthenticated client.
 
 `.github/workflows/v41-beta-check.yml` runs the Android checks and local rules tests. `.github/workflows/release-apk.yml` verifies source on tags. Signing and publishing remain outside that job. `.github/workflows/pages.yml` deploys the website separately. Follow `development/v4.1/STABLE_RELEASE.md` for package and certificate checks, and treat earlier Ghost build notes in `development/v4.1/TEST_PLAN.md` as historical.
-
-## Proposed design for approval
-
-Keep one Android app, one Firebase Auth identity, one relationship per pair and one WebRTC path. Make the lower-level changes at **admission**, before an offer is read. No social task belongs in capture, codec, rendering, input, audio or ICE callbacks.
-
-### Identity and consent
-
-Use the current Firebase UID and copyable exact Friend ID. Treat it as an identifier, never a credential. Offer an optional unique handle such as `@pilot_42` for exact lookup. Keep display names independent. Normalize handles server-side to lowercase ASCII with a restricted length and alphabet. Atomically reserve the handle and owner mapping, handle collisions explicitly and prevent silent recycling. Only return a minimal, consenting profile. Do not build a public list, prefix search or name-based identity. Use the same unavailable response for blocked, hidden and missing targets.
-
-Make first registration an explicit Connect action. Offer **Link account** through Firebase Auth with email/password and verification as the proposed first recovery method. Keep email, passwords and recovery details out of RTDB and logs. Use [Firebase credential linking](https://firebase.google.com/docs/auth/android/anonymous-auth) to retain the current UID. Provide sign-in and password reset on a second device. If credentials already belong to another UID, stop and show the choice of accounts. Never merge silently. Explain loss before anonymous sign-out, offer linking first and prevent automatic anonymous re-enrollment on sign-out. Check anonymous-account cleanup settings in staging.
-
-Retain `LocalProfileStore` as the local UI source. Seed the social name once, then sync intentional edits with a revision check. On another device, load the linked name before offering to replace a local name. Keep the local picture private and use initials for peers. On UID change detach listeners, clear cached names, badges, device presence and pending callbacks, then bind a new repository generation. Defer account switching while playing.
-
-### Trust and data changes
-
-**Recommended implementation** · Keep RTDB and extend `FriendsRepository`. Use a small authenticated command service for rate-limited lookup, relationship transitions and protected joins. Prototype it only in local emulators. Verify the caller UID from a [callable request](https://firebase.google.com/docs/functions/callable), derive actor and server time there, reject unknown fields and require idempotency keys. Client controls alone cannot throttle reads or authorize a room. No live service or billing change is included in approval of this roadmap.
-
-Proposed RTDB layout follows. Names define the contract to test, with no change to the current database yet.
-
-| Path | Purpose and permissions |
-| --- | --- |
-| `friendProfiles/{uid}`, `social/handles/{handle}`, `social/settings/{uid}` | Reuse minimal profile. Private handle index is service-only. Settings are owner-readable with validated changes for visibility, search, requests, invites, DND and notification categories. |
-| `social/pairs/{lowUid}:{highUid}` | One canonical record with revision, requester, pending/accepted/none state, independent per-side blocks and a relationship generation. Sort UIDs by ordinal bytes. Colon is outside the existing UID alphabet. Read and mutate through the service. |
-| `social/lists/{uid}/{bucket}/{otherUid}` | Derived owner-only friends, incoming, outgoing or blocked rows. Query by key, 25 at a time. Use minimal fields. The list never authorizes an action. |
-| `social/inbox/{uid}/{eventId}`, `social/invites/{id}` | Owner-only summaries ordered by indexed createdAt. Service-only invite binds host, recipient, pair generation, room instance, expiry, version and state. No code or SDP in notifications. |
-| `social/limits/{uid}/{action}`, `social/operations/{uid}/{opId}` | Service-only bounded counters and replay results. Retain limits independently of request or invite deletion. Expire old entries in bounded batches. |
-| `friendPresence/{uid}/{connectionId}` | Evolve the timestamp to bounded per-connection records with server times. Restrict writes to the owner’s registered connection, reads to self and visible, accepted, unblocked peers. Never expose device identifiers or room codes. |
-| `social/codes/{code}`, `social/active/{uid}`, `protectedRooms/{instance}/…` | Private code lookup, one protected admission per UID, immutable host and instance, short host lease, versioned claims for P2–P4 and the existing per-slot signaling shape. Only the service can assign seats. |
-
-**Atomicity proof required in Phase 2.** Use a [rules-constrained server identity](https://firebase.google.com/docs/database/admin/start) distinct from app users. Configure the server SDK with `databaseAuthVariableOverride` and reserve its identity outside the end-user UID space. Test that ordinary tokens cannot act as the service. A command reads only the bounded records it needs, then submits [one atomic multi-path update](https://firebase.google.com/docs/database/android/read-and-write). At commit, rules compare existing revisions with expected predecessors, require the next revision, verify relevant [current records](https://firebase.google.com/docs/database/security/rules-conditions), actor permissions, limits, expiry and any room generation. Include changed pair, private list rows, invalidations, counters and operation result together. Never grant broad parent writes or use unrestricted Admin writes expecting rules to run. Leave versioned tombstones where deletion would lose conflict detection. Retry conflicts with a bounded reread and the same operation ID. No root transaction or unbounded graph scan. Stop the rollout if emulator races cannot prove these guarantees.
-
-| Action | Committed outcome |
-| --- | --- |
-| Send / duplicate / crossed send | Require two existing, distinct, eligible profiles with no block. One pending record wins. Return the existing outgoing request or surface the incoming request for explicit acceptance. |
-| Accept / decline / cancel | Recipient can accept or decline a matching pending revision. Sender can cancel. A stale action cannot change a newer relationship. |
-| Remove / block / unblock | Either friend can remove. Either party can block. End the relationship, invalidate both invite directions by generation and revoke new access in the same commit. Only the blocker can clear their own bit. Unblock returns to no relationship. |
-| Delete or disable account | Hide immediately, deny new access, revoke outstanding actions and clean derived records in bounded batches. Never infer ownership from a reused handle. |
-
-### One join flow with protected admission
-
-**Compatibility decision.** Keep the current Host and Join screens. Retain ordinary code-only rooms without social sign-in. For an enrolled host, offer a clearly labeled “Friends and invites” option before Start Host. Remember the choice. For an unenrolled host or unavailable service, keep code-only play available. A failed protected start must offer an explicit return to code-only hosting. Never silently change privacy or convert a running room.
-
-Use the same `FirebaseRoomManager` with a room reference chosen once per session. Carry the room instance and authorized participant through offer, answer, ICE, claim listener, teardown and recovery. Keep legacy `rooms/{code}` unchanged. The checked-in [cascading parent grant](https://firebase.google.com/docs/database/security/core-syntax) prevents secure child-only restrictions there. A protected room therefore uses the same signaling shape at a separate, deny-by-default root. No duplicate signaling in the public tree.
-
-Proposed routing uses six-digit strings beginning with zero for protected rooms, outside the current generator’s range. Validate that assumption against supported clients and any existing codes before reserving it. Limit code lookups, expire mappings and do not fall back from a protected lookup to a public path. The code locates a room. It never grants private access. Manual entry in a protected room still requires an eligible signed-in friend with a valid invitation. The normal nonzero code path needs no social access.
-
-1. **Create.** Record the authenticated host UID, random non-reused room instance, short renewable lease, version and protocol. Mark ready only after consent and a usable offer. Denial, stop, host departure or stale lease closes admission. A disconnected host cannot issue new invites. Expired leases need server-side checks even before garbage collection.
-2. **Send.** From the lobby or session picker, verify host, current room, acceptance, block state, recipient preferences, presence, version where known and capacity. Maintain at most one pending invite per room and recipient. Return a clear reason for busy, unavailable or full. Keep the existing two-minute TTL, now server-enforced. Sending holds zero seats. An invitation already sent can survive a brief offline interval until expiry.
-3. **Respond.** Accept, Decline and host Cancel address a specific invite ID and revision. A replacement invite cannot be dismissed by an old tap. Before Accept require foreground idle menu, same UID and current activity/session generation. Serialize local attempts. While busy, defer without leaving or consuming. Recheck after every asynchronous boundary.
-4. **Claim once.** On Accept, atomically validate recipient, pending revision, server expiry, pair generation, preferences, live host/instance, exact app and protocol, available ready slot, UID admission and room revision. Commit a single short claim, active UID record and invite transition together. Use existing P2→P4 selection semantics, with shared test vectors against `RemotePlayerSlots`. A lost response returns the same result on retry. A competing last-seat claim fails cleanly. No slot changes for other players.
-5. **Connect.** Pass the committed assignment into the existing `startJoin()` path after a final idle/generation check. Extract the common post-claim callback so the invitation cannot claim twice. On a stale callback, release only its matching lease. Restrict offer and host ICE writes to the host, answer and client ICE to the assigned participant, signaling reads to the involved peers. Scope grants and disconnect cleanup to a claim generation. Reject new access on block. Never force a local room switch. Social outages cannot tear down an established peer.
-6. **Recover.** On timeout or failed negotiation free only that attempt. Permit a bounded retry while still eligible. On success convert the short claim to connected membership. Expire abandoned claims after a bounded negotiation window aligned with the 45 s join timeout in `VideoRecoveryPolicy.kt`. Preserve the existing disconnect grace and `recoverJoin()` path with member revalidation, without replaying a consumed invitation. A fresh slot may differ. Ignore stale release callbacks after reassignment. Closing a room invalidates every outstanding invite, including when its code is later reused.
-
-The guest route inherently lacks authenticated block and per-person seat enforcement. Never describe code-only rooms as private. If those guarantees must cover unauthenticated guests too, that requires a separate change to guest identity and admission. Do not weaken the protected route to bridge the two.
-
-### Presence, performance and alerts
-
-* Extend `setActive()`, `heartbeat()`, `observe()`, `close()` and the activity lifecycle. On each connection, register [disconnect removal before publishing](https://firebase.google.com/docs/database/android/offline-capabilities), then renew server timestamps on state changes and a low-rate lease timer. Prototype 60 s renewal and 150 s stale cutoff. Remove only this connection on sign-out/background when idle. Re-register after reconnect. Derive expiry locally from server offset even when no listener fires. Never call database-wide `goOffline()`.
-* Show Online / Available for a fresh idle foreground device that permits invites. A live hosting lease or active participant takes priority across devices. Preserve busy state through capture, reconnection and host app switches. Stale, hidden or uncertain data cannot advertise availability. Distinguish an offline viewer from an offline friend. Honor DND, invisible and invitation settings on the server. No guessed game title or inferred Away.
-* Replace `refreshTask` fan-out with an owner inbox summary in idle menus, one visible list page and scoped status listeners. Cache names by UID and revision. Remove listeners on route change, sign-out or destruction. While playing, suspend roster refresh and alerts. Allow a bounded, user-opened host picker and essential leases only. Keep signaling listeners independent.
-* Suppress banners, sounds, vibration, focus movement and auto-navigation from before permissions or join through a confirmed idle return, including empty lobbies and recovery. On return show one deduplicated summary of still-actionable events. Notification taps open review and never join on their own. Keep friend request, acceptance and invite preferences separate from screen capture.
-* Start with in-app delivery. If push is later approved, evaluate **data-only** FCM with minimal IDs, expiry, device-token rotation and busy-state checks before display. [FCM background notification payloads can display automatically](https://firebase.google.com/docs/cloud-messaging/android/receive-messages). Use a separate channel and [Android 13+ notification permission](https://developer.android.com/develop/ui/compose/notifications/notification-permission). A denied permission, delayed message or unsupported device always falls back to the inbox.

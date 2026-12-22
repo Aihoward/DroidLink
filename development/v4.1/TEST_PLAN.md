@@ -1,5 +1,8 @@
 # DroidLink 4.1 — recovery and friends update
 
+> **Local Friends branch update · 22 December 2026**
+> This file records the earlier PR plan. Use the [current roadmap](../../DROIDLINK_4.1_ROADMAP.md) and [test report](../../DROIDLINK_4.1_TEST_REPORT.md) for this branch. Debug uses isolated Firebase emulators and release hides Friends. Keep the original stable signing requirements. Do not use the historical setup or publishing steps to change live services or distribute an APK.
+
 Base: 4.0 Stable (not the main branch's legacy 3.7 source). This is a normal 4.1 update to `com.droidlink.app.stable`, code 48, using the existing 4.0 Stable signing certificate. Both devices must use the same signed stable update. Ghost/separate-package variants and their build/install/publish paths are retired. See `STABLE_RELEASE.md` for signing and publication requirements.
 
 ## Changes and release gates

@@ -1,5 +1,8 @@
 # DroidLink 4.1 update
 
+> **Local Friends branch update · 22 December 2026**
+> This file records the earlier PR plan. Use the [current roadmap](../../DROIDLINK_4.1_ROADMAP.md) and [test report](../../DROIDLINK_4.1_TEST_REPORT.md) for this branch. Debug uses isolated Firebase emulators and release hides Friends. Keep the original stable signing requirements. Do not use the historical setup or publishing steps to change live services or distribute an APK.
+
 Ship one normal APK from Aihoward/DroidLink. It must install over published 4.0 Stable and retain profiles, preferences, avatars, and app data. No new application ID, new signing key, Ghost APK, or debug APK release.
 
 ## Permanent identity

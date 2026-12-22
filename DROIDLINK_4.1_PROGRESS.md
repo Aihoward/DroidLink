@@ -1,8 +1,25 @@
 # DroidLink 4.1 · Development handoff
 
-**Phase 2 in progress · $0 Firebase constraint · local tests only**
+**Phases 2–8 implemented and checked locally · Phase 9 release held · 22 December 2026**
 
 Local branch `feat/v4.1-friends` in the attached DroidLink worktree. Owner approved continued development on the free plan. Later entries supersede the initial proposal. No production operations, paid infrastructure, publishing or remote Git updates are authorized by this checkpoint.
+
+## Resume here
+
+1. On `feat/v4.1-friends`, confirm `git status -sb` and `git log -10 --oneline`. Base `a4abba7`, code checkpoint `2f51b84`, documentation checkpoint located by `git log -1 --grep="record Spark validation and release gates"`. Do not switch the stable checkout or publish the branch.
+2. Read [test results](DROIDLINK_4.1_TEST_REPORT.md), [security and cost limits](DROIDLINK_4.1_SECURITY_REVIEW.md) and [schema](DROIDLINK_4.1_DATABASE_SCHEMA.md). No additional backend is needed for local tests. Use the emulator instructions in `tools/friend-rules-tests/README.md`. The test AVD was shut down.
+3. The next hardware step is to use dedicated test devices and run the account, controller navigation, guest P2–P4 and direct LAN protected-room sections of the [manual checklist](DROIDLINK_4.1_MANUAL_TEST_CHECKLIST.md). No physical Android device was attached. Record measurements and failures before altering gameplay logic.
+4. Live access and release remain separate. The console plan was verified as Spark, with no evidence of available quota or corrected provider setup. Keep production role access, migration and rollout gated. Release signing inputs were absent. No beta was produced.
+
+| Checkpoint | Milestone |
+| --- | --- |
+| `64b143d`, `d8f6409`, `619484a` | Audit, proposed roadmap and owner decision gate |
+| `c454871` | Emulator isolation and initial failing contracts |
+| `d0be125` | Recoverable identity, atomic relationships and social UI |
+| `0e215d5` | Retained SDK instance and landscape focus |
+| `e0cfd54` | Protected invitations, presence, alerts and guest regression |
+| `efb0d60` | Single-use recovery |
+| `2f51b84` | Bounded queries, network and account restoration, migration preview and security review |
 
 ## 2026-12-22 · Original roadmap milestone (historical)
 
@@ -64,3 +81,7 @@ On `feat/v4.1-friends` after `e0cfd54`, checkpoint subject `fix: restrict protec
 Branch `feat/v4.1-friends` after `efb0d60`, checkpoint subject `test: bound social queries and verify reconnect, migration and account restore`. Changed FriendsRepository, FriendPolicy, FriendsContent and MainActivity, two Android tests, FriendPolicyTest, tools/friend-rules-tests, generator and candidate JSON. Added DROIDLINK_4.1_DATABASE_SCHEMA.md and DROIDLINK_4.1_SECURITY_REVIEW.md. Latest alerts use server-stamped updatedAt, newest 25 per stream and app-private history. Presence reads at most five recent connections. Added legacy fixture preview, 1,000-link query test and protected host labels. No live migrations or services.
 
 Final local counts from reports show 133/133 JVM across 27 suites, Kotlin release compilation passed, lint 0 errors / 51 warnings / 1 hint, 30/30 Node scenarios, 3/3 Android tests on Android 14 after the last UI edit. Verified disconnect/reconnect, cancellation of sign-out, Android activity recreation, protected recovery, removal of the private seat pointer and normal guest reuse. Physical devices, production services, load/battery, real media, relay and upgrade validation remain open. Next finish the test report, physical checklist and draft release notes, reconcile the roadmap with Spark and keep the release gate closed.
+
+## 2026-12-22 · 9 · local handoff and beta hold
+
+On `feat/v4.1-friends` after `2f51b84`, checkpoint subject `docs: record Spark validation and release gates`. Updated roadmap, architecture, progress, README and the two historical development/v4.1 documents. Added DROIDLINK_4.1_TEST_REPORT.md, DROIDLINK_4.1_MANUAL_TEST_CHECKLIST.md and DROIDLINK_4.1_RELEASE_NOTES.md. No code, rule, version or service changes in this checkpoint. Automated results above apply unchanged. No signing, deployment, push or release. Remaining work is the physical test matrix, approved staging verification, capacity and lifecycle review and signing. Start with the local-device instructions at the top of this file.

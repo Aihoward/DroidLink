@@ -36,7 +36,7 @@ DroidLink updates retain the 4.0 Stable package and signing identity, so they in
 
 ## Download
 
-4.1 is in preparation in [the existing update pull request](https://github.com/Aihoward/DroidLink/pull/16), adding friends, room invitations and connection/video recovery. It will update the installed stable app; it is not a separate app. The link below remains the current published release until signing and service checks are complete.
+DroidLink 4.1 is in development. On this branch, Friends runs only against local Firebase emulators, and the release build keeps Friends disabled. See the [roadmap](DROIDLINK_4.1_ROADMAP.md), [local setup](tools/friend-rules-tests/README.md) and [test report](DROIDLINK_4.1_TEST_REPORT.md). The published Stable download remains unchanged.
 
 Download the [latest published stable release](https://github.com/Aihoward/DroidLink/releases/latest) on both devices. Install updates over DroidLink 4.0 Stable without uninstalling or clearing its data. Legacy 3.7 and Ghost packages are historical separate apps; new updates target the existing stable app only.
 
