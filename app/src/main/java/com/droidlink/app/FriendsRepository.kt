@@ -1,260 +1,426 @@
 package com.droidlink.app
 
-import android.os.Handler
-import android.os.Looper
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.database.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
-/**
- * Social data is isolated from the existing room signaling. Firebase anonymous
- * credentials, not display names or device serials, identify players.
- */
+/** One owner per activity. Release cannot initialize any social SDK through this repository. */
 class FriendsRepository(private val onState: (FriendState) -> Unit) {
     private val auth by lazy { FirebaseAuth.getInstance() }
     private val db by lazy { FirebaseDatabase.getInstance() }
     private val root get() = db.reference
-    private val handler = Handler(Looper.getMainLooper())
-    private val listeners = mutableListOf<Pair<Query, ValueEventListener>>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val subscriptions = mutableMapOf<String, Pair<Query, ValueEventListener>>()
+    private val pages = mutableListOf<String>()
+    private val blockPages = mutableListOf<String>()
+    private val names = mutableMapOf<String, String>()
+    private val sessions = mutableMapOf<String, List<Pair<String,Long>>>()
+    private var edges = emptyList<FriendRelationship>()
     private var state = FriendState()
-    private var incoming = emptyList<FriendRelationship>()
-    private var outgoing = emptyList<FriendRelationship>()
-    private var rawInvites = emptyList<FriendInvite>()
-    private var names = mutableMapOf<String, String>()
-    private var presence = mutableMapOf<String, Long>()
-    private var started = false
+    private val me get() = state.id
+    private var generation = 0
+    private var revision = 0L
+    private var offset = 0L
+    private var foreground = true
+    private var menu = false
+    private var roster = false
+    private var activity = "busy"
+    private var connection: DatabaseReference? = null
+    private var heartbeat: Job? = null
+    private var expiry: Job? = null
     private var closed = false
-    private var connected = false
-    private var active = true
-    private var clockOffset = 0L
-    private var currentName = "Player"
-    private var refreshEpoch = 0
+    private fun now() = System.currentTimeMillis() + offset
 
     private fun publish(next: FriendState) {
-        if (closed) return
+        if (closed || state == next) return
         state = next
         onState(next)
     }
+    private fun status(message: String) = publish(state.copy(status = message))
 
-    private fun status(message: String) = publish(state.copy(status = message, loading = false))
-    private fun now() = System.currentTimeMillis() + clockOffset
-
-    fun start(displayName: String) {
-        if (!BuildConfig.FRIENDS_LOCAL) return
-        currentName = ProfilePolicy.normalizeDisplayName(displayName)
-        if (closed || started || state.loading) return
-        publish(state.copy(loading = true, status = "Connecting to friends..."))
-        runCatching {
-            val existing = auth.currentUser
-            if (existing != null) register(existing.uid)
-            else auth.signInAnonymously().addOnSuccessListener { result ->
-                val id = result.user?.uid
-                if (id == null) status("Could not create friend profile") else register(id)
-            }.addOnFailureListener { status("Friends sign-in unavailable. Please try again.") }
-        }.onFailure { status("Friends service unavailable. Please try again.") }
-    }
-
-    private fun register(id: String) {
-        if (closed || started) return
-        if (!FriendPolicy.validId(id)) { status("Unsupported friend ID"); return }
-        // Don't enable the UI until the server confirms the profile registration.
-        root.child("friendProfiles").child(id).setValue(mapOf("displayName" to currentName))
-            .addOnSuccessListener {
-                if (closed || started) return@addOnSuccessListener
-                started = true
-                publish(state.copy(id = id, loading = false, status = ""))
-                observe(root.child("friendRequests").orderByChild("sender").equalTo(id)) { outgoing = relationships(it); refresh() }
-                observe(root.child("friendRequests").orderByChild("recipient").equalTo(id)) { incoming = relationships(it); refresh() }
-                observe(root.child("friendInvites").child(id)) { snapshot ->
-                    rawInvites = snapshot.children.mapNotNull { child ->
-                        val sender = child.key ?: return@mapNotNull null
-                        val code = child.child("roomCode").getValue(String::class.java) ?: return@mapNotNull null
-                        val timestamp = child.child("createdAt").getValue(Long::class.java) ?: return@mapNotNull null
-                        if (!FriendPolicy.validId(sender) || !SessionSecurityPolicy.validRoomCode(code)) null
-                        else FriendInvite(sender, code, timestamp)
-                    }
-                    refresh()
-                }
-                observe(root.child("friendBlocks").child(id)) { snapshot ->
-                    publish(state.copy(blocked = snapshot.children.mapNotNull { it.key }.toSet()))
-                    refresh()
-                }
-                observe(db.getReference(".info/serverTimeOffset")) { clockOffset = it.getValue(Long::class.java) ?: 0L; render() }
-                observe(db.getReference(".info/connected")) {
-                    connected = it.getValue(Boolean::class.java) == true
-                    if (connected && active) {
-                        val ref = root.child("friendPresence").child(id)
-                        ref.onDisconnect().removeValue().addOnSuccessListener { if (!closed && active && connected) heartbeat() }
-                    } else if (!connected) render()
-                }
-                handler.post(refreshTask)
-            }.addOnFailureListener { status("Friends service is not enabled or the network is unavailable. Room codes still work.") }
-    }
-
-    private fun observe(query: Query, callback: (DataSnapshot) -> Unit) {
-        val l = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) { if (!closed) callback(snapshot) }
-            override fun onCancelled(error: DatabaseError) { status("Friends data unavailable. Check your connection.") }
-        }
-        listeners += query to l
-        query.addValueEventListener(l)
-    }
-
-    private fun relationships(snapshot: DataSnapshot) = snapshot.children.mapNotNull {
-        val sender = it.child("sender").getValue(String::class.java) ?: return@mapNotNull null
-        val recipient = it.child("recipient").getValue(String::class.java) ?: return@mapNotNull null
-        val status = it.child("status").getValue(String::class.java) ?: return@mapNotNull null
-        if (!FriendPolicy.canRequest(sender, recipient) || status !in setOf("pending", "accepted")) null
-        else FriendRelationship(sender, recipient, status)
-    }
-
-    private fun allEdges() = (incoming + outgoing).distinctBy { it.key }
-
-    private fun render() {
-        val self = state.id
-        val entries = allEdges().filter { it.other(self) !in state.blocked }.map { edge ->
-            val other = edge.other(self)
-            FriendEntry(edge, names[other] ?: "Player", connected && edge.status == "accepted" &&
-                FriendPolicy.fresh(presence[other] ?: 0L, now(), FriendPolicy.PRESENCE_TTL_MS))
-        }.sortedWith(compareBy<FriendEntry> { it.relationship.status != "accepted" }.thenBy { !it.online }.thenBy { it.displayName })
-        val invites = rawInvites.filter { it.sender !in state.blocked && FriendPolicy.fresh(it.createdAt, now(), FriendPolicy.INVITE_TTL_MS) &&
-            entries.any { entry -> entry.relationship.status == "accepted" && entry.relationship.other(self) == it.sender } }
-            .map { it.copy(displayName = names[it.sender] ?: "Player") }
-        publish(state.copy(entries = entries, invites = invites))
-    }
-
-    private fun refresh() {
-        if (!started || closed) return
-        val epoch = ++refreshEpoch
-        val ids = allEdges().map { it.other(state.id) }.filter { it !in state.blocked }.distinct()
-        names.keys.retainAll(ids.toSet())
-        presence.keys.retainAll(ids.toSet())
-        render()
-        ids.forEach { id ->
-            root.child("friendProfiles").child(id).get().addOnSuccessListener {
-                if (!closed && epoch == refreshEpoch) {
-                    names[id] = ProfilePolicy.normalizeDisplayName(it.child("displayName").getValue(String::class.java))
-                    render()
-                }
+    private fun command(failure: String, needsUser: Boolean = true, work: suspend () -> String) {
+        if (!BuildConfig.FRIENDS_LOCAL || closed || state.loading) return
+        if (needsUser && (me.isEmpty() || auth.currentUser?.uid != me || !state.connected))
+            return status("Reconnect to Friends and try again.")
+        val epoch = generation
+        publish(state.copy(loading = true, status = ""))
+        scope.launch {
+            val message = try {
+                withTimeout(15_000L) { work() }
+            } catch (_: TimeoutCancellationException) {
+                "No confirmation yet. Check your connection and refresh before retrying."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: FirebaseAuthUserCollisionException) {
+                "That email belongs to another account. Your current Friend ID is unchanged."
+            } catch (_: Exception) {
+                failure
             }
-            if (allEdges().any { it.other(state.id) == id && it.status == "accepted" }) {
-                root.child("friendPresence").child(id).get()
-                    .addOnSuccessListener { if (!closed && epoch == refreshEpoch) { presence[id] = it.getValue(Long::class.java) ?: 0L; render() } }
-                    .addOnFailureListener { if (!closed && epoch == refreshEpoch) { presence.remove(id); render() } }
-            }
+            if (epoch == generation) publish(state.copy(loading = false, status = message))
         }
     }
 
-    private fun heartbeat() {
-        if (started && active && connected && !closed) root.child("friendPresence").child(state.id).setValue(ServerValue.TIMESTAMP)
-    }
-
-    private val refreshTask = object : Runnable {
-        override fun run() {
-            if (closed) return
-            if (active) { heartbeat(); refresh() }
-            handler.postDelayed(this, 20_000L)
+    fun start(displayName: String, restoreOnly: Boolean = false) {
+        if (!BuildConfig.FRIENDS_LOCAL || me.isNotEmpty() || closed) return
+        if (restoreOnly && auth.currentUser == null) return
+        command("Friends unavailable. Room codes still work.", false) {
+            val user = auth.currentUser ?: requireNotNull(auth.signInAnonymously().await().user)
+            register(user, displayName)
         }
     }
 
-    fun setActive(value: Boolean) {
-        if (closed || active == value) return
-        active = value
-        if (!started) return
-        val ref = root.child("friendPresence").child(state.id)
-        if (value && connected) ref.onDisconnect().removeValue().addOnSuccessListener { heartbeat(); refresh() }
-        else if (!value) ref.removeValue()
+    private suspend fun register(user: FirebaseUser, localName: String): String {
+        val id = user.uid
+        require(FriendPolicy.validId(id))
+        val profile = root.child("friendProfiles/$id")
+        val existing = profile.get().await()
+        val name = ProfilePolicy.normalizeDisplayName(existing.child("displayName").value as? String ?: localName)
+        revision = existing.child("revision").asLong()
+        if (revision == 0L) {
+            profile.updateChildren(mapOf("displayName" to name, "revision" to 1L)).await()
+            revision = 1
+        }
+        check(auth.currentUser?.uid == id)
+        publish(state.copy(id = id, profileName = name, linked = !user.isAnonymous, verified = user.isEmailVerified,
+            handle = existing.child("handle").value as? String ?: ""))
+        observe("clock", db.getReference(".info/serverTimeOffset")) { offset = it.asLong(); render() }
+        observe("prefs", root.child("friendPrefs/$id")) {
+            publish(state.copy(preferences = it.children.associate { p -> p.key!! to (p.value == true) }))
+            syncPresence()
+        }
+        observe("network", db.getReference(".info/connected")) {
+            val connected = it.value == true
+            publish(state.copy(connected = connected))
+            if (!connected) { stopPresence(); sessions.clear(); render() }
+            syncPresence()
+        }
+        syncPages()
+        return if (name == localName) "" else "Your linked name is $name. Save your local name in Profile to change it."
+    }
+
+    fun signIn(email: String, password: String, localName: String) {
+        if (me.isNotEmpty()) return
+        command("Sign-in failed. Check your email and password.", false) {
+            val user = requireNotNull(auth.signInWithEmailAndPassword(email.trim(), password).await().user)
+            register(user, localName)
+        }
+    }
+
+    fun link(email: String, password: String) {
+        if (state.linked) return
+        command("Link failed. Check your email and use a stronger password.") {
+            val user = requireNotNull(auth.currentUser)
+            user.linkWithCredential(EmailAuthProvider.getCredential(email.trim(), password)).await()
+            check(user.uid == me)
+            publish(state.copy(linked = true, verified = user.isEmailVerified))
+            verificationMessage(user)
+        }
+    }
+
+    private suspend fun verificationMessage(user: FirebaseUser): String {
+        return try {
+            user.sendEmailVerification().await()
+            "Account linked. Check the local Auth emulator for your verification link."
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { "Account linked. Retry verification." }
+    }
+
+    fun verify(resend: Boolean) = command("Could not refresh verification.") {
+        val user = requireNotNull(auth.currentUser)
+        user.reload().await()
+        publish(state.copy(verified = user.isEmailVerified))
+        when {
+            user.isEmailVerified -> "Email verified."
+            resend -> verificationMessage(user)
+            else -> "Email verification is still pending."
+        }
+    }
+
+    fun resetPassword(email: String) = command("Check the address and retry.", false) {
+        auth.sendPasswordResetEmail(email.trim()).await()
+        "For a registered address, check the Auth emulator for a reset link."
+    }
+
+    fun signOut() {
+        if (closed || !BuildConfig.FRIENDS_LOCAL || state.loading || !menu) return
+        clear()
+        auth.signOut()
+        publish(FriendState(status = "Signed out of Friends. Local profile retained."))
     }
 
     fun updateName(name: String) {
-        currentName = ProfilePolicy.normalizeDisplayName(name)
-        if (started && !closed) root.child("friendProfiles").child(state.id).child("displayName").setValue(currentName)
-            .addOnFailureListener { status("Friend profile name sync failed. Your local profile is saved.") }
+        if (me.isEmpty()) return
+        if (state.loading) return status("Saved locally. Save again when Friends is ready to sync.")
+        command("Saved locally. Your linked name changed or is unavailable. Refresh Friends before retrying.") {
+            val next = ProfilePolicy.normalizeDisplayName(name)
+            root.child("friendProfiles/$me").updateChildren(mapOf("displayName" to next, "revision" to revision+1)).await()
+            revision++
+            publish(state.copy(profileName = next))
+            "Friend name saved."
+        }
     }
 
-    fun addFriend(rawId: String) {
-        val other = rawId.trim()
-        val self = state.id
-        if (!started || !FriendPolicy.canRequest(self, other)) return status("Enter another player's complete Friend ID")
-        if (other in state.blocked) return status("Unblock this player first")
-        if (allEdges().any { it.other(self) == other }) return status("This player is already in your friends or requests")
-        root.child("friendProfiles").child(other).get().addOnSuccessListener {
-            if (closed) return@addOnSuccessListener
-            if (!it.exists()) { status("Friend ID not found"); return@addOnSuccessListener }
-            root.child("friendRequests").child(FriendPolicy.requestKey(self, other))
-                .setValue(mapOf("sender" to self, "recipient" to other, "status" to "pending"))
-                .addOnSuccessListener { status("Friend request sent") }
-                .addOnFailureListener { status("Request could not be sent. It may already exist or be blocked.") }
-        }.addOnFailureListener { status("Could not find this player") }
+    fun reserveHandle(input: String) {
+        val handle = FriendPolicy.handle(input) ?: return status("Use 3–20 letters, digits or underscores, starting with a letter.")
+        if (state.handle.isNotEmpty()) return
+        command("That handle is unavailable.") {
+            root.updateChildren(mapOf("friendHandles/$handle" to me,"friendProfiles/$me/handle" to handle)).await()
+            publish(state.copy(handle = handle))
+            "Handle saved."
+        }
     }
 
+    fun preference(key: String, value: Boolean) = command("Setting could not be saved.") {
+        root.child("friendPrefs/$me/$key").setValue(value).await()
+        "Preference saved."
+    }
+
+    fun clearSearch() = publish(state.copy(result = null))
+
+    fun search(input: String) {
+        val term = FriendPolicy.lookup(input) ?: return status("Enter an exact Friend ID or @handle.")
+        clearSearch()
+        command("Player unavailable. Check the ID or wait six seconds before searching again.") {
+            root.child("friendSearch/$me").setValue(mapOf("at" to ServerValue.TIMESTAMP, "term" to term)).await()
+            val id = if (term.startsWith("@")) root.child("friendHandles/"+term.drop(1)).get().await().value as String else term
+            if (id == me) return@command "That is your Friend ID."
+            check(FriendPolicy.canRequest(me,id))
+            val name = root.child("friendProfiles/$id").get().await().child("displayName").value as String
+            publish(state.copy(result = FriendResult(id, ProfilePolicy.normalizeDisplayName(name))))
+            ""
+        }
+    }
+
+    fun addFriend(other: String) {
+        if (!FriendPolicy.canRequest(me,other) || state.result?.id != other) return
+        if (edges.any { it.other(me) == other }) return status("Already a friend or request.")
+        command("Request unavailable. Check for an incoming request or wait a minute and retry.") {
+            val quota = root.child("friendSends/$me").get().await()
+            val since = quota.child("since").asLong()
+            val reset = since == 0L || now() - since >= FriendPolicy.DAY_MS
+            val count = if (reset) 1L else quota.child("count").asLong()+1
+            if (count > FriendPolicy.MAX_REQUESTS) return@command "Daily request limit reached."
+            val edge = mapOf("sender" to me,"recipient" to other,"status" to "pending","createdAt" to ServerValue.TIMESTAMP)
+            val rate = mapOf("peer" to other,"count" to count,"at" to ServerValue.TIMESTAMP,
+                "since" to if (reset) ServerValue.TIMESTAMP else since)
+            root.updateChildren(pair(other,edge) + ("friendSends/$me" to rate)).await()
+            clearSearch()
+            "Friend request sent."
+        }
+    }
+
+    private fun pair(other: String, value: Any?) = mapOf("friendLinks/$me/$other" to value,"friendLinks/$other/$me" to value)
+    private fun unlink(other: String) = pair(other,null) + mapOf("friendInvites/$me/$other" to null,"friendInvites/$other/$me" to null)
     fun accept(edge: FriendRelationship) {
-        if (!started || edge.recipient != state.id || edge.status != "pending") return
-        root.child("friendRequests").child(edge.key).child("status").setValue("accepted")
-            .addOnSuccessListener { status("Friend added") }.addOnFailureListener { status("Request could not be accepted") }
+        if (edge.recipient != me || edge.status != "pending" || edge !in edges) return
+        command("Request changed or unavailable.") {
+            root.updateChildren(pair(edge.sender,edge.payload("accepted"))).await()
+            "Friend added."
+        }
     }
 
     fun remove(edge: FriendRelationship) {
-        if (!started || state.id !in setOf(edge.sender, edge.recipient)) return
-        root.child("friendRequests").child(edge.key).removeValue()
-            .addOnSuccessListener { status("Removed") }.addOnFailureListener { status("Could not remove friend/request") }
+        if (edge !in edges) return
+        val peer = edge.other(me)
+        command("Relationship changed. Review the current list.") {
+            val guard = mapOf("peer" to peer,"at" to ServerValue.TIMESTAMP,"createdAt" to edge.createdAt,"status" to edge.status)
+            root.updateChildren(unlink(peer) + ("friendRemovals/$me" to guard)).await()
+            "Removed."
+        }
     }
 
     fun block(other: String) {
-        if (!started || !FriendPolicy.canRequest(state.id, other)) return
-        root.child("friendBlocks").child(state.id).child(other).setValue(true).addOnSuccessListener {
-            allEdges().filter { it.other(state.id) == other }.forEach { remove(it) }
-            root.child("friendInvites").child(state.id).child(other).removeValue()
-            status("Player blocked")
-        }.addOnFailureListener { status("Could not block player") }
+        if (!FriendPolicy.canRequest(me,other)) return
+        command("Could not block player.") {
+            root.updateChildren(unlink(other) + ("friendBlocks/$me/$other" to true)).await()
+            clearSearch()
+            "Player blocked."
+        }
     }
 
     fun unblock(other: String) {
-        if (!started || other !in state.blocked) return
-        root.child("friendBlocks").child(state.id).child(other).removeValue()
-            .addOnSuccessListener { status("Player unblocked") }.addOnFailureListener { status("Could not unblock player") }
+        if (other !in state.blocked) return
+        command("Could not unblock player.") {
+            root.child("friendBlocks/$me/$other").removeValue().await()
+            "Player unblocked."
+        }
     }
 
-    fun invite(other: String, code: String) {
-        if (!started || !SessionSecurityPolicy.validRoomCode(code) ||
-            allEdges().none { it.other(state.id) == other && it.status == "accepted" }) return status("Start a room and select a friend first")
-        root.child("friendInvites").child(other).child(state.id)
-            .setValue(mapOf("roomCode" to code, "createdAt" to ServerValue.TIMESTAMP))
-            .addOnSuccessListener { status("Game invite sent") }.addOnFailureListener { status("Invite could not be sent") }
+    private fun DataSnapshot.asLong() = (value as? Number)?.toLong() ?: 0L
+
+    private fun observe(key: String, query: Query, error: () -> Unit = { status("Friends data unavailable.") },
+                        callback: (DataSnapshot) -> Unit) {
+        if (subscriptions.containsKey(key)) return
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (subscriptions[key]?.second === this) callback(snapshot)
+            }
+            override fun onCancelled(reason: DatabaseError) {
+                if (subscriptions[key]?.second === this) { subscriptions.remove(key); error() }
+            }
+        }
+        subscriptions[key] = query to listener
+        query.addValueEventListener(listener)
     }
 
-    fun acceptInvite(invite: FriendInvite, onJoin: (String) -> Unit) {
-        if (!started || closed || !FriendPolicy.fresh(invite.createdAt, now(), FriendPolicy.INVITE_TTL_MS) ||
-            state.invites.none { it.sender == invite.sender && it.roomCode == invite.roomCode && it.createdAt == invite.createdAt }) {
-            status("Invitation expired or no longer available")
+    private fun detach(key: String) {
+        subscriptions.remove(key)?.let { (query,listener) -> query.removeEventListener(listener) }
+    }
+
+    fun surface(idle: Boolean, list: Boolean, status: String) {
+        menu = idle
+        roster = list
+        activity = status
+        syncPages()
+        syncPresence()
+    }
+
+    fun setActive(value: Boolean) {
+        foreground = value
+        syncPages()
+        syncPresence()
+    }
+
+    private fun stopPresence() {
+        heartbeat?.cancel()
+        heartbeat = null
+        connection?.removeValue()
+        connection = null
+    }
+
+    private fun syncPresence() {
+        if (closed || me.isEmpty()) return
+        if (!state.connected || !state.enabled("visible") || (!foreground && activity != "hosting")) {
+            stopPresence()
             return
         }
-        root.child("friendInvites").child(state.id).child(invite.sender).runTransaction(object : Transaction.Handler {
-            override fun doTransaction(data: MutableData): Transaction.Result {
-                if (data.child("roomCode").getValue(String::class.java) != invite.roomCode ||
-                    data.child("createdAt").getValue(Long::class.java) != invite.createdAt) return Transaction.abort()
-                data.value = null
-                return Transaction.success(data)
-            }
-            override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-                if (closed) return
-                if (error != null || !committed) status("Invite changed or could not be accepted")
-                else onJoin(invite.roomCode)
-            }
-        })
+        heartbeat?.cancel()
+        val ref = connection ?: root.child("friendPresence/$me").child(UUID.randomUUID().toString())
+        connection = ref
+        heartbeat = scope.launch {
+            try {
+                ref.onDisconnect().removeValue().await()
+                while (isActive && connection == ref) {
+                    val value = if (state.enabled("quiet")) "quiet" else activity
+                    ref.setValue(mapOf("state" to value,"at" to ServerValue.TIMESTAMP)).await()
+                    delay(FriendPolicy.HEARTBEAT_MS)
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { status("Presence unavailable.") }
+        }
     }
 
-    fun dismissInvite(sender: String, onDone: () -> Unit = {}) {
-        if (!started || !FriendPolicy.validId(sender)) return
-        root.child("friendInvites").child(state.id).child(sender).removeValue()
-            .addOnSuccessListener { onDone() }.addOnFailureListener { status("Could not dismiss invitation") }
+    private fun page(path: String, cursors: List<String>): Query {
+        val query = root.child("$path/$me").orderByKey()
+        return (cursors.lastOrNull()?.let { query.startAfter(it) } ?: query).limitToFirst(FriendPolicy.PAGE_SIZE+1)
+    }
+
+    fun turnPage(forward: Boolean, blocks: Boolean = false) {
+        val cursors = if (blocks) blockPages else pages
+        if (forward) {
+            if (!(if (blocks) state.moreBlocks else state.nextPage)) return
+            val last = if (blocks) state.blocked.lastOrNull() else edges.lastOrNull()?.other(me)
+            cursors.add(last ?: return)
+        } else if (cursors.isNotEmpty()) cursors.removeAt(cursors.lastIndex)
+        detach(if (blocks) "blocks" else "links")
+        syncPages()
+    }
+
+    fun refresh() {
+        detach("links"); detach("blocks")
+        subscriptions.keys.filter { it.startsWith("presence/") || it.startsWith("name/") }.forEach(::detach)
+        syncPages()
+    }
+
+    private fun syncPages() {
+        if (closed || me.isEmpty()) return
+        if (!foreground || !roster) {
+            detach("links"); detach("blocks")
+            clearPeers()
+            return
+        }
+        observe("blocks",page("friendBlocks",blockPages)) { data ->
+            val ids = data.children.mapNotNull { it.key }.toList()
+            publish(state.copy(blocked = ids.take(FriendPolicy.PAGE_SIZE).toSet(),
+                moreBlocks = ids.size > FriendPolicy.PAGE_SIZE, previousBlocks = blockPages.isNotEmpty()))
+        }
+        observe("links",page("friendLinks",pages)) { data ->
+            edges = data.children.take(FriendPolicy.PAGE_SIZE).mapNotNull {
+                val from = it.child("sender").value as? String ?: return@mapNotNull null
+                val to = it.child("recipient").value as? String ?: return@mapNotNull null
+                val status = it.child("status").value as? String ?: return@mapNotNull null
+                if (me !in listOf(from,to) || !FriendPolicy.canRequest(from,to)) return@mapNotNull null
+                FriendRelationship(from,to,status,it.child("createdAt").asLong())
+            }
+            publish(state.copy(nextPage = data.childrenCount > FriendPolicy.PAGE_SIZE, previousPage = pages.isNotEmpty()))
+            syncPeers()
+        }
+    }
+
+    private fun syncPeers() {
+        val ids = edges.map { it.other(me) }.toSet()
+        val friends = edges.filter { it.status == "accepted" }.map { it.other(me) }.toSet()
+        subscriptions.keys.filter { (it.startsWith("name/") && it.substringAfter('/') !in ids) ||
+            (it.startsWith("presence/") && it.substringAfter('/') !in friends) }.forEach(::detach)
+        names.keys.retainAll(ids)
+        sessions.keys.retainAll(friends)
+        render()
+        for (id in ids) {
+            observe("name/$id",root.child("friendProfiles/$id"),{ names.remove(id); render() }) {
+                names[id] = ProfilePolicy.normalizeDisplayName(it.child("displayName").value as? String)
+                render()
+            }
+            if (id !in friends) continue
+            observe("presence/$id",root.child("friendPresence/$id"),{ sessions.remove(id); render() }) { data ->
+                sessions[id] = data.children.map { (it.child("state").value as? String ?: "unknown") to it.child("at").asLong() }
+                render()
+            }
+        }
+    }
+
+    private fun render() {
+        val time = now()
+        val entries = edges.map {
+            val id = it.other(me)
+            FriendEntry(it,names[id] ?: "Player", FriendPolicy.availability(sessions[id].orEmpty(),time,state.connected))
+        }.sortedWith(compareBy<FriendEntry> { !it.available }.thenBy { !it.online }.thenBy { it.displayName })
+        publish(state.copy(entries = entries))
+        expiry?.cancel()
+        val next = sessions.values.flatten().map { it.second + FriendPolicy.PRESENCE_TTL_MS + 1L }.filter { it > time }.minOrNull()
+        if (next != null) expiry = scope.launch { delay(next-time); render() }
+    }
+
+    private fun clearPeers() {
+        subscriptions.keys.filter { it.startsWith("name/") || it.startsWith("presence/") }.forEach(::detach)
+        edges = emptyList()
+        sessions.clear()
+        names.clear()
+        expiry?.cancel()
+        publish(state.copy(entries = emptyList(),blocked = emptySet(),result = null))
+    }
+
+    private fun clear() {
+        generation++
+        scope.coroutineContext.cancelChildren()
+        subscriptions.keys.toList().forEach(::detach)
+        stopPresence()
+        clearPeers()
+        pages.clear(); blockPages.clear()
+        revision = 0; offset = 0
     }
 
     fun close() {
-        if (closed) return
         closed = true
-        handler.removeCallbacksAndMessages(null)
-        listeners.forEach { (query, listener) -> query.removeEventListener(listener) }
-        listeners.clear()
-        if (started) root.child("friendPresence").child(state.id).removeValue()
+        clear()
+        scope.cancel()
     }
+
+    fun invite(other: String, code: String) = status("Only protected rooms can send invites.")
+    fun acceptInvite(invite: FriendInvite, onJoin: (String) -> Unit) = status("This invite is no longer available.")
+    fun dismissInvite(sender: String) = Unit
 }

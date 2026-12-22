@@ -65,6 +65,7 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.3.0"))
     implementation("com.google.firebase:firebase-database")
     implementation("com.google.firebase:firebase-auth")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
     implementation("io.github.webrtc-sdk:android:144.7559.12")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

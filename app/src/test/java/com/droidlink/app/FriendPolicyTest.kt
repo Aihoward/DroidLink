@@ -25,4 +25,29 @@ class FriendPolicyTest {
         assertEquals(other, edge.other(self))
         assertEquals(self, edge.other(other))
     }
+
+    @Test fun handlesAreExactAndDoNotChangeCaseSensitiveIds() {
+        assertEquals("@pilot_3", FriendPolicy.lookup(" @Pilot_3 "))
+        assertEquals(self.uppercase(), FriendPolicy.lookup(self.uppercase()))
+        listOf("player", "a", "@9foo", "@a", "@a/b", "@test.me", "@test user", "@@" + self).forEach {
+            assertNull(FriendPolicy.lookup(it))
+        }
+    }
+
+    @Test fun staleAndDisconnectedDevicesCannotAdvertiseAvailability() {
+        val now = 500_000L
+        val devices = listOf("online" to now,"playing" to now - 300L,"hosting" to 1L)
+        assertEquals("unknown", FriendPolicy.availability(devices,now,false))
+        assertEquals("playing", FriendPolicy.availability(devices,now,true))
+        assertEquals("unknown", FriendPolicy.availability(devices,now + FriendPolicy.PRESENCE_TTL_MS + 1,true))
+        assertEquals("quiet",FriendPolicy.availability(devices + ("quiet" to now),now,true))
+    }
+
+    @Test fun emptyHostAndStartingGuestAreBusy() {
+        assertEquals("busy",FriendPolicy.sessionStatus("client",false,false,true,false))
+        assertEquals("hosting",FriendPolicy.sessionStatus("host",false,true,true,false))
+        assertEquals("playing",FriendPolicy.sessionStatus("client",true,false,false,false))
+        assertEquals("busy",FriendPolicy.sessionStatus("disconnecting",false,false,false,false))
+        assertEquals("online",FriendPolicy.sessionStatus("menu",false,false,false,true))
+    }
 }

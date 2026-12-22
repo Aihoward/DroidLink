@@ -104,8 +104,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var profileStore: LocalProfileStore
     private var friendState by mutableStateOf(FriendState())
     private val friendsRepository by lazy { FriendsRepository {
+        if (it.id != friendState.id) {
+            getSharedPreferences("droid_link_profile", MODE_PRIVATE).edit()
+                .putBoolean("friends_enabled", it.id.isNotEmpty()).apply()
+        }
         friendState = it
-        if (it.id.isNotEmpty()) getSharedPreferences("droid_link_profile", MODE_PRIVATE).edit().putBoolean("friends_enabled", true).apply()
     } }
     private var friendInvitePicker by mutableStateOf(false)
     private lateinit var networkMonitor: NetworkStateMonitor
@@ -408,7 +411,7 @@ class MainActivity : ComponentActivity() {
             localDisplayName = profile.displayName
             if (profile.hasCustomAvatar) profileAvatar = profileStore.loadAvatarBitmap()?.asImageBitmap()
         }
-        if (BuildConfig.FRIENDS_LOCAL && getSharedPreferences("droid_link_profile", MODE_PRIVATE).getBoolean("friends_enabled", false)) friendsRepository.start(localDisplayName)
+        if (BuildConfig.FRIENDS_LOCAL && getSharedPreferences("droid_link_profile", MODE_PRIVATE).getBoolean("friends_enabled", false)) friendsRepository.start(localDisplayName, restoreOnly = true)
         enableImmersiveMode()
         ContextCompat.registerReceiver(this, projectionReadyReceiver, IntentFilter(ScreenCaptureService.ACTION_READY), ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -475,6 +478,14 @@ class MainActivity : ComponentActivity() {
                     if (showIntroAnimation) delay(1_150L)
                     introVisible = false
                 }
+                if (BuildConfig.FRIENDS_LOCAL) {
+                    val idle = mode == "menu" && !sessionActive && !sessionStarting && !introVisible && !onboardingVisible
+                    val activity = FriendPolicy.sessionStatus(mode, sessionActive, hostRoomCode.isNotEmpty(), sessionStarting, idle)
+                    val showList = (idle && mainPage == "friends") || friendInvitePicker
+                    LaunchedEffect(idle, showList, activity) {
+                        friendsRepository.surface(idle, showList, activity)
+                    }
+                }
                 LaunchedEffect(keepScreenAwake, sessionActive) {
                     if (keepScreenAwake && sessionActive) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -490,7 +501,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         logControllerLifecycle("activity paused")
         menuMusicController.onBackground()
-        if (mode != "host" || hostRoomCode.isEmpty()) friendsRepository.setActive(false)
+        friendsRepository.setActive(false)
         super.onPause()
     }
 
@@ -600,116 +611,33 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable private fun FriendsScreen() {
-        var friendId by remember { mutableStateOf("") }
-        var blockTarget by remember { mutableStateOf<String?>(null) }
-        var removeTarget by remember { mutableStateOf<FriendRelationship?>(null) }
-        LaunchedEffect(Unit) { friendsRepository.start(localDisplayName) }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("FRIENDS", color = neonGreen, fontWeight = FontWeight.Black, fontSize = 26.sp)
-            if (friendState.status.isNotBlank()) Text(friendState.status, color = neonGreen, fontSize = 13.sp)
-            if (friendState.id.isEmpty()) {
-                Text("Connect your local profile to a Friend ID. Room-code multiplayer still works without friends.", color = mutedText)
-                NeonButton(if (friendState.loading) "CONNECTING…" else "CONNECT FRIENDS", enabled = !friendState.loading) {
-                    friendsRepository.start(localDisplayName)
-                }
-            } else {
-                StatusCard {
-                    Text("YOUR FRIEND ID", color = mutedText, fontSize = 12.sp)
-                    Text(friendState.id, color = Color.White, fontSize = 12.sp)
-                    NeonTextButton("COPY FRIEND ID", compact = true) {
-                        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                            .setPrimaryClip(ClipData.newPlainText("DroidLink Friend ID", friendState.id))
-                        android.widget.Toast.makeText(this@MainActivity, "Friend ID copied", android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }
-                OutlinedTextField(value = friendId, onValueChange = { friendId = it.take(128) },
-                    label = { Text("Friend ID") }, singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White),
-                    modifier = Modifier.fillMaxWidth())
-                NeonButton("ADD FRIEND", enabled = FriendPolicy.canRequest(friendState.id, friendId.trim())) {
-                    friendsRepository.addFriend(friendId)
-                }
-                if (friendState.invites.isNotEmpty()) {
-                    Text("GAME INVITES", color = neonGreen, fontWeight = FontWeight.Bold)
-                    friendState.invites.forEach { invite ->
-                        StatusCard {
-                            Text("${invite.displayName} invited you to play", color = Color.White)
-                            Row {
-                                NeonTextButton("JOIN", compact = true) {
-                                    friendsRepository.acceptInvite(invite) { code ->
-                                        if (mode == "menu" && !sessionStarting) { mode = "client"; startJoin(code) }
-                                    }
-                                }
-                                NeonTextButton("DISMISS", compact = true) { friendsRepository.dismissInvite(invite.sender) }
-                            }
+        FriendsContent(friendState, friendsRepository, localDisplayName, neonGreen, panelBlack, mutedText,
+            onHome = { mainPage = "home" },
+            copyId = {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .setPrimaryClip(ClipData.newPlainText("DroidLink Friend ID", friendState.id))
+            },
+            onInvite = { invite ->
+                if (mode == "menu" && !sessionStarting && !sessionActive) {
+                    val generation = sessionGeneration
+                    friendsRepository.acceptInvite(invite) { code ->
+                        if (mode == "menu" && !sessionStarting && !sessionActive && generation == sessionGeneration) {
+                            mode = "client"
+                            startJoin(code)
                         }
                     }
                 }
-                val incoming = friendState.entries.filter { it.relationship.status == "pending" && it.relationship.recipient == friendState.id }
-                val outgoing = friendState.entries.filter { it.relationship.status == "pending" && it.relationship.sender == friendState.id }
-                val accepted = friendState.entries.filter { it.relationship.status == "accepted" }
-                if (incoming.isNotEmpty()) Text("FRIEND REQUESTS", color = neonGreen, fontWeight = FontWeight.Bold)
-                incoming.forEach { entry ->
-                    StatusCard {
-                        Text(entry.displayName, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(entry.relationship.sender, color = mutedText, fontSize = 11.sp)
-                        Row {
-                            NeonTextButton("ACCEPT", compact = true) { friendsRepository.accept(entry.relationship) }
-                            NeonTextButton("DECLINE", compact = true) { friendsRepository.remove(entry.relationship) }
-                            NeonTextButton("BLOCK", compact = true) { blockTarget = entry.relationship.sender }
-                        }
-                    }
-                }
-                if (outgoing.isNotEmpty()) Text("SENT REQUESTS", color = neonGreen, fontWeight = FontWeight.Bold)
-                outgoing.forEach { entry ->
-                    StatusCard {
-                        Text(entry.displayName, color = Color.White)
-                        NeonTextButton("CANCEL REQUEST", compact = true) { friendsRepository.remove(entry.relationship) }
-                    }
-                }
-                Text("MY FRIENDS (${accepted.size})", color = neonGreen, fontWeight = FontWeight.Bold)
-                if (accepted.isEmpty()) Text("Add a friend using their Friend ID to play together.", color = mutedText)
-                accepted.forEach { entry ->
-                    StatusCard {
-                        Text(entry.displayName, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(if (entry.online) "● ONLINE" else "○ OFFLINE / UNKNOWN", color = if (entry.online) neonGreen else mutedText, fontSize = 12.sp)
-                        Row {
-                            NeonTextButton("REMOVE", compact = true) { removeTarget = entry.relationship }
-                            NeonTextButton("BLOCK", compact = true) { blockTarget = entry.relationship.other(friendState.id) }
-                        }
-                    }
-                }
-                if (friendState.blocked.isNotEmpty()) {
-                    Text("BLOCKED PLAYERS", color = neonGreen, fontWeight = FontWeight.Bold)
-                    friendState.blocked.sorted().forEach { id ->
-                        StatusCard { Text(id, color = mutedText, fontSize = 12.sp); NeonTextButton("UNBLOCK", compact = true) { friendsRepository.unblock(id) } }
-                    }
-                }
-                Text("Friend IDs are tied to this app installation. Keep your app data to keep your friends. Invites expire after two minutes.", color = mutedText, fontSize = 12.sp)
-            }
-        }
-        blockTarget?.let { target ->
-            AlertDialog(onDismissRequest = { blockTarget = null }, title = { Text("Block player?") },
-                text = { Text("They will be unable to send you new friend requests or game invites.") },
-                confirmButton = { TextButton(onClick = { friendsRepository.block(target); blockTarget = null }) { Text("Block") } },
-                dismissButton = { TextButton(onClick = { blockTarget = null }) { Text("Cancel") } })
-        }
-        removeTarget?.let { edge ->
-            AlertDialog(onDismissRequest = { removeTarget = null }, title = { Text("Remove friend?") },
-                confirmButton = { TextButton(onClick = { friendsRepository.remove(edge); removeTarget = null }) { Text("Remove") } },
-                dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } })
-        }
+            })
     }
 
     @Composable private fun FriendInviteDialog() {
-        LaunchedEffect(Unit) { friendsRepository.start(localDisplayName) }
+
         AlertDialog(onDismissRequest = { friendInvitePicker = false }, title = { Text("Invite friends") },
             text = {
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (friendState.id.isEmpty()) {
                         Text(if (friendState.loading) "Connecting friends…" else "Friends are unavailable. You can still share your room code.")
-                        if (!friendState.loading) TextButton(onClick = { friendsRepository.start(localDisplayName) }) { Text("Retry") }
+                        if (!friendState.loading) Text("Connect from the Friends tab before hosting.")
                     } else {
                         val accepted = friendState.entries.filter { it.relationship.status == "accepted" }
                         if (accepted.isEmpty()) Text("Add friends from the Friends tab first.")
@@ -717,9 +645,9 @@ class MainActivity : ComponentActivity() {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(entry.displayName, fontWeight = FontWeight.Bold)
-                                    Text(if (entry.online) "Online" else "Offline / unknown", fontSize = 12.sp)
+                                    Text(entry.label, fontSize = 12.sp)
                                 }
-                                TextButton(onClick = { friendsRepository.invite(entry.relationship.other(friendState.id), hostRoomCode) }) { Text("Invite") }
+                                TextButton(enabled = entry.available && !friendState.loading, onClick = { friendsRepository.invite(entry.relationship.other(friendState.id), hostRoomCode) }) { Text("Invite") }
                             }
                         }
                     }
