@@ -1,8 +1,18 @@
 # DroidLink 4.1 · Development handoff
 
-**Phase 1 · repository audit and roadmap**
+**Phase 1 complete · Awaiting roadmap approval · Phase 2 has not started**
 
 Local branch `feat/v4.1-friends` in the attached DroidLink worktree. Do not start Phase 2 until the owner approves the roadmap. No production operations, paid infrastructure, publishing or remote Git updates are authorized by this checkpoint.
+
+## 2026-12-22 · Roadmap milestone and resume point
+
+1. Read the [roadmap](DROIDLINK_4.1_ROADMAP.md) for milestones and [architecture](DROIDLINK_4.1_ARCHITECTURE.md) for the current versus proposed data model. The branch is local. Resume in the attached checkout with `git status -sb` and `git log -4 --oneline`. Recheck the PR head for intervening changes before integrating. Keep the stable checkout, website branch and PR intact.
+2. Checkpoint `64b143d` records the audit and baseline checks. Checkpoint `d8f6409` adds `DROIDLINK_4.1_ROADMAP.md` and completes `DROIDLINK_4.1_ARCHITECTURE.md`. The handoff commit updates only this log and can be found with `git log -1 --grep="record Phase 1 approval gate"`. No application or database changes. No implementation milestone beyond Phase 1 is complete.
+3. Verified the three-document diff against `a4abba7`, local links, table columns, all nine phase headings, existing file references and repository method references. The mention of the external Firebase method `goOffline()` is a warning against global disconnects. The test results below apply to unchanged PR source. No new performance or security guarantees have been demonstrated.
+4. **Pending owner decision** — account recovery via Firebase linking, exact optional handles, protected rooms alongside guest codes, local trusted-service prototype and quiet alerts. The deployment target and billing plan remain undecided. Keep current broad room grants isolated from all private data.
+5. **First action only after approval** — begin 2A in the isolated demo project. Extend `tools/friend-rules-tests/social.test.mjs` for crossed sends, block/accept races and third-party denial, and `app/src/test/java/com/droidlink/app/FriendPolicyTest.kt` for canonical pair identity. Record expected initial failures before implementing the contract. Use the roadmap for remaining Phases 2–9.
+
+For each further milestone record branch and commit, completed work and phase, paths, data/rules changes, decisions, exact checks and failures, remaining risks and the next executable step.
 
 ## 2026-12-22 · Audit milestone
 
