@@ -2,6 +2,8 @@ package com.droidlink.app
 
 import android.util.Log
 import com.google.firebase.database.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
 data class RemoteSlotAssignment(val playerSlot: Int, val joinerId: String)
@@ -154,7 +156,8 @@ class FirebaseRoomManager {
         })
     }
 
-    private fun claimOwner(joinerId: String) = "claim-$joinerId"
+    private val keepers = mutableMapOf<String, SeatKeeper>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /**
      * Restores this player's own seat after a dropped signaling connection. The server deletes the
@@ -163,26 +166,24 @@ class FirebaseRoomManager {
     fun keepClaim(code: String, assignment: RemoteSlotAssignment, metadata: MultiplayerParticipantMetadata) {
         if (!SessionSecurityPolicy.validRoomCode(code)) return
         if (FriendPolicy.protectedCode(code)) return protectedAdmission.keep(code, assignment, metadata)
-        val owner = claimOwner(assignment.joinerId)
         val claim = rooms.child(code).child("claims").child(assignment.playerSlot.toString())
-        var held = false
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (snapshot.exists()) { held = snapshot.child("joinerId").getValue(String::class.java) == assignment.joinerId; return }
-                if (!held) return
-                held = false
-                // A closed room must stay closed. Writing a claim would bring back an empty shell of it.
-                rooms.child(code).child("createdAt").get().addOnSuccessListener { created ->
-                    if (created.exists() && valueListeners.any { it.owner == owner }) restoreClaim(claim, assignment, metadata, owner)
-                }
-            }
-            override fun onCancelled(error: DatabaseError) { Log.w(TAG, "P${assignment.playerSlot} claim watch stopped: ${error.message}") }
+        val keeper = SeatKeeper(scope, claim) { keeper ->
+            // A closed room must stay closed. Writing a claim would bring back an empty shell of it.
+            if (!rooms.child(code).child("createdAt").get().await().exists()) { keeper.stop(); return@SeatKeeper }
+            if (!writeClaim(claim, assignment, metadata)) { keeper.stop(); return@SeatKeeper }
+            // The player may have left while this was in flight.
+            if (keeper.closed) { claim.removeValue(); return@SeatKeeper }
+            val disconnect = claim.onDisconnect()
+            claimDisconnects[assignment.joinerId] = disconnect
+            disconnect.removeValue().await()
         }
-        valueListeners += ValueRegistration(owner, claim, listener)
-        claim.addValueEventListener(listener)
+        keepers[assignment.joinerId] = keeper
+        keeper.start()
     }
 
-    private fun restoreClaim(claim: DatabaseReference, assignment: RemoteSlotAssignment, metadata: MultiplayerParticipantMetadata, owner: String) {
+    /** False when another player already holds the seat. */
+    private suspend fun writeClaim(claim: DatabaseReference, assignment: RemoteSlotAssignment, metadata: MultiplayerParticipantMetadata): Boolean {
+        val result = CompletableDeferred<Boolean>()
         claim.runTransaction(object : Transaction.Handler {
             override fun doTransaction(data: MutableData): Transaction.Result {
                 if (data.value != null && data.child("joinerId").getValue(String::class.java) != assignment.joinerId) return Transaction.abort()
@@ -197,21 +198,16 @@ class FirebaseRoomManager {
             }
 
             override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
-                Log.w(TAG, "P${assignment.playerSlot} CLAIM_RESTORED: committed=$committed error=${error?.message ?: "none"}")
-                if (error != null || !committed) return
-                // The player may have left while this was in flight.
-                if (valueListeners.none { it.owner == owner }) { claim.removeValue(); return }
-                val disconnect = claim.onDisconnect()
-                claimDisconnects[assignment.joinerId] = disconnect
-                disconnect.removeValue()
+                if (error != null) result.completeExceptionally(error.toException()) else result.complete(committed)
             }
         }, false)
+        return result.await()
     }
 
     fun releaseRemoteSlot(code: String, assignment: RemoteSlotAssignment, recovery: Boolean = false) {
         if (!SessionSecurityPolicy.validRoomCode(code) || !SessionSecurityPolicy.validRemoteSlot(assignment.playerSlot)) return
         if (FriendPolicy.protectedCode(code)) return protectedAdmission.release(code,assignment,recovery)
-        stopListening(claimOwner(assignment.joinerId))
+        keepers.remove(assignment.joinerId)?.stop()
         claimDisconnects.remove(assignment.joinerId)?.cancel()
         val claim = rooms.child(code).child("claims").child(assignment.playerSlot.toString())
         claim.runTransaction(object : Transaction.Handler {

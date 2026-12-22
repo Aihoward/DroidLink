@@ -99,63 +99,71 @@ internal class FriendRoomAdmission(
         val room = rooms.child(code)
         scope.launch {
             var assignment: RemoteSlotAssignment? = null
-            try {
-                val meta = room.child("meta").get().await()
-                val host = meta.child("host").value as String
-                val instance = meta.child("instance").value as String
-                val version = meta.child("appVersion").value as? String
-                val protocol = (meta.child("protocolVersion").value as? Number)?.toInt()
-                if (MultiplayerCompatibility.evaluate(metadata.appVersion,metadata.protocolVersion,version,protocol)
-                    != CompatibilityResult.COMPATIBLE) {
-                    fail("Version Mismatch")
-                    return@launch
-                }
-                val invitePath = "friendInvites/$id/$host"
-                val invitation = root.child(invitePath).get().await()
-                val at = (invitation.child("createdAt").value as Number).toLong()
-                val joined = invitation.child("joined").value == true
-                check(invitation.child("instance").value == instance && invitation.child("roomCode").value == code)
-                check(expected == null || (expected.sender == host && expected.createdAt == at && expected.instance == instance))
-                val released = invitation.hasChild("recoverAt")
-                val seated = joined && root.child("friendSeats/$id/code").get().await().value == code
-                check(if (recovery) joined && (released || seated) else !joined && expected != null)
-                for (attempt in RemotePlayerSlots.activeRemoteSlots.indices) {
-                    val claims = room.child("claims").get().await()
-                    val taken = claims.children.mapNotNull { child ->
-                        child.key?.toIntOrNull()?.let { it to (child.child("joinerId").value as? String) }
-                    }.toMap()
-                    val slot = RemotePlayerSlots.authoritativeSlotFor(joinerId,taken)
-                    if (slot == null) {
-                        fail("Session is full (Host + Player 2 + Player 3 + Player 4)")
+            for (turn in 1..RECOVERY_ATTEMPTS) {
+                try {
+                    val meta = room.child("meta").get().await()
+                    val host = meta.child("host").value as String
+                    val instance = meta.child("instance").value as String
+                    val version = meta.child("appVersion").value as? String
+                    val protocol = (meta.child("protocolVersion").value as? Number)?.toInt()
+                    if (MultiplayerCompatibility.evaluate(metadata.appVersion,metadata.protocolVersion,version,protocol)
+                        != CompatibilityResult.COMPATIBLE) {
+                        fail("Version Mismatch")
                         return@launch
                     }
-                    val claim = claimFor(id,joinerId,at,metadata)
-                    val changes = mutableMapOf<String,Any?>(
-                        "friendRooms/$code/claims/$slot" to claim,
-                        "friendSeats/$id" to mapOf("code" to code,"slot" to slot.toString(),"joinerId" to joinerId))
-                    if (!joined) changes["$invitePath/joined"] = true
-                    else if (released) {
-                        changes["$invitePath/recoverAt"] = null
-                        changes["$invitePath/recoverToken"] = null
+                    val invitePath = "friendInvites/$id/$host"
+                    val invitation = root.child(invitePath).get().await()
+                    val at = (invitation.child("createdAt").value as Number).toLong()
+                    val joined = invitation.child("joined").value == true
+                    check(invitation.child("instance").value == instance && invitation.child("roomCode").value == code)
+                    check(expected == null || (expected.sender == host && expected.createdAt == at && expected.instance == instance))
+                    val released = invitation.hasChild("recoverAt")
+                    val seated = joined && root.child("friendSeats/$id/code").get().await().value == code
+                    check(if (recovery) joined && (released || seated) else !joined && expected != null)
+                    for (attempt in RemotePlayerSlots.activeRemoteSlots.indices) {
+                        val claims = room.child("claims").get().await()
+                        val taken = claims.children.mapNotNull { child ->
+                            child.key?.toIntOrNull()?.let { it to (child.child("joinerId").value as? String) }
+                        }.toMap()
+                        val slot = RemotePlayerSlots.authoritativeSlotFor(joinerId,taken)
+                        if (slot == null) {
+                            fail("Session is full (Host + Player 2 + Player 3 + Player 4)")
+                            return@launch
+                        }
+                        val claim = claimFor(id,joinerId,at,metadata)
+                        val changes = mutableMapOf<String,Any?>(
+                            "friendRooms/$code/claims/$slot" to claim,
+                            "friendSeats/$id" to mapOf("code" to code,"slot" to slot.toString(),"joinerId" to joinerId))
+                        if (!joined) changes["$invitePath/joined"] = true
+                        else if (released) {
+                            changes["$invitePath/recoverAt"] = null
+                            changes["$invitePath/recoverToken"] = null
+                        }
+                        try {
+                            root.updateChildren(changes).await()
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            // Retry only if a competing claim took this slot.
+                            if (!room.child("claims/$slot").get().await().exists()) throw e
+                            continue
+                        }
+                        assignment = RemoteSlotAssignment(slot,joinerId)
+                        invitePaths[joinerId] = invitePath
+                        room.child("claims/$slot").onDisconnect().removeValue().await()
+                        break
                     }
-                    try {
-                        root.updateChildren(changes).await()
-                    } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) {
-                        // Retry only if a competing claim took this slot.
-                        if (!room.child("claims/$slot").get().await().exists()) throw e
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    assignment?.let { release(code,it) }
+                    // The host may still be reconnecting. A first join reports the problem at once.
+                    if (recovery && assignment == null && turn < RECOVERY_ATTEMPTS) {
+                        delay(RECOVERY_RETRY_MS)
                         continue
                     }
-                    assignment = RemoteSlotAssignment(slot,joinerId)
-                    invitePaths[joinerId] = invitePath
-                    room.child("claims/$slot").onDisconnect().removeValue().await()
-                    break
+                    fail("Protected room unavailable. Check your invitation or ask the host to resend.")
+                    return@launch
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) {
-                assignment?.let { release(code,it) }
-                fail("Protected room unavailable. Check your invitation or ask the host to resend.")
-                return@launch
+                break
             }
             assignment?.let(done) ?: fail("Session is full")
         }
@@ -171,53 +179,20 @@ internal class FriendRoomAdmission(
         val id = uid ?: return
         val path = invitePaths[assignment.joinerId] ?: return
         val claim = rooms.child(code).child("claims/${assignment.playerSlot}")
-        SeatKeeper(claim) { keeper ->
+        SeatKeeper(scope,claim) { keeper ->
             val at = (root.child(path).get().await().child("createdAt").value as Number).toLong()
             claim.setValue(claimFor(id,assignment.joinerId,at,metadata)).await()
             // The player may have left while this was in flight.
-            if (keepers[assignment.joinerId] !== keeper) removeOwned(claim,assignment.joinerId) {}
+            if (keeper.closed) removeOwned(claim,assignment.joinerId) {}
             else claim.onDisconnect().removeValue().await()
         }.also { keepers[assignment.joinerId] = it }.start()
-    }
-
-    private inner class SeatKeeper(private val claim: DatabaseReference, private val restore: suspend (SeatKeeper) -> Unit) {
-        private var held = false
-        private var closed = false
-        private var attached = false
-        private var job: Job? = null
-        private val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) { if (snapshot.exists()) held = true else lost() }
-            // While the host is also offline the rules hide the empty seat. Treat that as lost.
-            override fun onCancelled(error: DatabaseError) { attached = false; lost() }
-        }
-
-        fun start() { if (!attached && !closed) { attached = true; claim.addValueEventListener(listener) } }
-
-        fun stop() { closed = true; job?.cancel(); claim.removeEventListener(listener) }
-
-        private fun lost() {
-            if (!held || closed || job?.isActive == true) return
-            job = scope.launch {
-                repeat(RESTORE_ATTEMPTS) {
-                    try {
-                        restore(this@SeatKeeper)
-                        Log.w(TAG, "PRIVATE_SEAT_RESTORED")
-                        start()
-                        return@launch
-                    } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { delay(RESTORE_RETRY_MS) }
-                }
-                Log.w(TAG, "PRIVATE_SEAT_NOT_RESTORED")
-            }
-        }
     }
 
     private companion object {
         const val TAG = "DroidLink"
         const val CREATE_ATTEMPTS = 5
-        // Longer than the time a host needs to come back and reopen the room.
-        const val RESTORE_ATTEMPTS = 20
-        const val RESTORE_RETRY_MS = 4_000L
+        const val RECOVERY_ATTEMPTS = 6
+        const val RECOVERY_RETRY_MS = 3_000L
     }
 
     fun release(code: String, assignment: RemoteSlotAssignment, recovery: Boolean = false) {

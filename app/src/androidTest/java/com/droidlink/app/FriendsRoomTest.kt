@@ -185,8 +185,7 @@ class FriendsRoomTest {
                 delay(1_500)
                 assertEquals(assignment.joinerId,live.seen.last())
                 DroidLinkFirebase.database.goOnline()
-                val heartbeat = DroidLinkFirebase.database.getReference("friendRooms/$code/live")
-                withTimeout(12_000) { while (!heartbeat.get().await().exists()) delay(100) }
+                // The recovery below succeeds only after the host has reopened admission.
                 live.close()
                 seat.close()
                 admission.release(code,assignment,recovery = true)
@@ -196,7 +195,7 @@ class FriendsRoomTest {
                 val recovered = CompletableDeferred<RemoteSlotAssignment>()
                 admission.claim(code,UUID.randomUUID().toString(),metadata.copy(displayName="Visitor"),null,true,
                     { recovered.complete(it) },{ reason -> recovered.completeExceptionally(Exception(reason)) })
-                val replacement = withTimeout(8_000) { recovered.await() }
+                val replacement = withTimeout(20_000) { recovered.await() }
                 assertNotEquals(assignment.joinerId,replacement.joinerId)
                 assertEquals(2,replacement.playerSlot)
                 admission.release(code,replacement)
