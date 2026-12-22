@@ -10,9 +10,13 @@ import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
 /** One owner per activity. Release cannot initialize any social SDK through this repository. */
-class FriendsRepository(private val onState: (FriendState) -> Unit) {
-    private val auth by lazy { FirebaseAuth.getInstance() }
-    private val db by lazy { DroidLinkFirebase.database }
+class FriendsRepository(
+    authSource: () -> FirebaseAuth = { FirebaseAuth.getInstance() },
+    databaseSource: () -> FirebaseDatabase = { DroidLinkFirebase.database },
+    private val onState: (FriendState) -> Unit
+) {
+    private val auth by lazy(authSource)
+    private val db by lazy(databaseSource)
     private val root get() = db.reference
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val subscriptions = mutableMapOf<String, Pair<Query, ValueEventListener>>()
@@ -88,16 +92,28 @@ class FriendsRepository(private val onState: (FriendState) -> Unit) {
         check(auth.currentUser?.uid == id)
         publish(state.copy(id = id, profileName = name, linked = !user.isAnonymous, verified = user.isEmailVerified,
             handle = existing.child("handle").value as? String ?: ""))
-        observe("clock", db.getReference(".info/serverTimeOffset")) { offset = it.asLong(); render() }
+        observe("clock", db.getReference(".info/serverTimeOffset")) {
+            offset = it.asLong()
+            render()
+            updateAlerts()
+        }
+        observe("self", profile) {
+            revision = it.child("revision").asLong()
+            publish(state.copy(profileName = ProfilePolicy.normalizeDisplayName(it.child("displayName").value as? String),
+                handle = it.child("handle").value as? String ?: ""))
+        }
         observe("prefs", root.child("friendPrefs/$id")) {
             publish(state.copy(preferences = it.children.associate { p -> p.key!! to (p.value == true) }))
             syncPresence()
+            updateAlerts()
         }
         observe("network", db.getReference(".info/connected")) {
             val connected = it.value == true
             publish(state.copy(connected = connected))
             if (!connected) { stopPresence(); sessions.clear(); render() }
+            else if (foreground && roster) refresh()
             syncPresence()
+            updateAlerts()
         }
         syncPages()
         return if (name == localName) "" else "Your linked name is $name. Save your local name in Profile to change it."
@@ -159,7 +175,6 @@ class FriendsRepository(private val onState: (FriendState) -> Unit) {
         command("Saved locally. Your linked name changed or is unavailable. Refresh Friends before retrying.") {
             val next = ProfilePolicy.normalizeDisplayName(name)
             root.child("friendProfiles/$me").updateChildren(mapOf("displayName" to next, "revision" to revision+1)).await()
-            revision++
             publish(state.copy(profileName = next))
             "Friend name saved."
         }
@@ -339,6 +354,7 @@ class FriendsRepository(private val onState: (FriendState) -> Unit) {
 
     private fun syncPages() {
         if (closed || me.isEmpty()) return
+        syncInbox()
         if (!foreground || !roster) {
             detach("links"); detach("blocks")
             clearPeers()
@@ -374,6 +390,7 @@ class FriendsRepository(private val onState: (FriendState) -> Unit) {
             observe("name/$id",root.child("friendProfiles/$id"),{ names.remove(id); render() }) {
                 names[id] = ProfilePolicy.normalizeDisplayName(it.child("displayName").value as? String)
                 render()
+                updateAlerts()
             }
             if (id !in friends) continue
             observe("presence/$id",root.child("friendPresence/$id"),{ sessions.remove(id); render() }) { data ->
@@ -410,6 +427,7 @@ class FriendsRepository(private val onState: (FriendState) -> Unit) {
         subscriptions.keys.toList().forEach(::detach)
         stopPresence()
         clearPeers()
+        resetInbox()
         pages.clear(); blockPages.clear()
         revision = 0; offset = 0
     }
@@ -420,7 +438,153 @@ class FriendsRepository(private val onState: (FriendState) -> Unit) {
         scope.cancel()
     }
 
-    fun invite(other: String, code: String) = status("Only protected rooms can send invites.")
-    fun acceptInvite(invite: FriendInvite, onJoin: (String) -> Unit) = status("This invite is no longer available.")
-    fun dismissInvite(sender: String) = Unit
+    private var inviteTimer: Job? = null
+    private var pending = emptyList<FriendInvite>()
+    private var summary = emptyList<FriendRelationship>()
+    private val reviewed = mutableSetOf<String>()
+    private val pendingRooms = mutableMapOf<String,Boolean>()
+
+    private fun resetInbox() {
+        pending = emptyList()
+        inviteTimer?.cancel()
+        summary = emptyList()
+        pendingRooms.clear()
+        reviewed.clear()
+    }
+
+    private fun syncInbox() {
+        if (!menu || !foreground) {
+            subscriptions.keys.filter { it == "inbox" || it == "activity" || it.startsWith("room/") }.forEach(::detach)
+            inviteTimer?.cancel()
+            pending = emptyList()
+            summary = emptyList()
+            pendingRooms.clear()
+            publish(state.copy(invites = emptyList(),alert = ""))
+            if (activity != "hosting") publish(state.copy(sent = emptyMap()))
+            else updateAlerts()
+            return
+        }
+        observe("activity",page("friendLinks",emptyList())) { data ->
+            summary = data.children.mapNotNull { child ->
+                val from = child.child("sender").value as? String ?: return@mapNotNull null
+                val to = child.child("recipient").value as? String ?: return@mapNotNull null
+                FriendRelationship(from,to,child.child("status").value as? String ?: "",child.child("createdAt").asLong())
+            }
+            updateAlerts()
+        }
+        observe("inbox",root.child("friendInvites/$me").orderByChild("createdAt").limitToLast(FriendPolicy.PAGE_SIZE)) { data ->
+            pending = data.children.mapNotNull { item ->
+                val sender = item.key ?: return@mapNotNull null
+                val code = item.child("roomCode").value as? String ?: return@mapNotNull null
+                val instance = item.child("instance").value as? String ?: return@mapNotNull null
+                val at = item.child("createdAt").asLong()
+                if (item.child("joined").value == true || !FriendPolicy.protectedCode(code) ||
+                    !FriendPolicy.fresh(at,now(),FriendPolicy.INVITE_TTL_MS)) return@mapNotNull null
+                FriendInvite(sender,code,at,instance,names[sender] ?: "Friend")
+            }
+            val instances = pending.map { it.instance }.toSet()
+            subscriptions.keys.filter { it.startsWith("room/") && it.substringAfter('/') !in instances }.forEach(::detach)
+            pendingRooms.keys.retainAll(instances)
+            pending.forEach { invite ->
+                observe("room/"+invite.instance,root.child("friendRooms/"+invite.roomCode+"/meta"),{
+                    pendingRooms.remove(invite.instance); updateAlerts()
+                }) { meta ->
+                    pendingRooms[invite.instance] = meta.child("instance").value == invite.instance &&
+                        meta.child("host").value == invite.sender
+                    updateAlerts()
+                }
+            }
+            updateAlerts()
+        }
+        updateAlerts()
+    }
+
+    private fun updateAlerts() {
+        if (closed || me.isEmpty()) return
+        val time = now()
+        val sent = state.sent.filterValues { FriendPolicy.fresh(it.createdAt,time,FriendPolicy.INVITE_TTL_MS) }
+        pending = pending.filter { FriendPolicy.fresh(it.createdAt,time,FriendPolicy.INVITE_TTL_MS) }
+        val current = pending.map { it.instance }.toSet()
+        subscriptions.keys.filter { it.startsWith("room/") && it.substringAfter('/') !in current }.forEach(::detach)
+        pendingRooms.keys.retainAll(current)
+        val active = menu && foreground && state.connected
+        val invites = if (!active || !state.enabled("invites") || state.enabled("quiet")) emptyList()
+            else pending.filter { pendingRooms[it.instance] == true }.map { it.copy(displayName = names[it.sender] ?: it.displayName) }
+        val events = mutableMapOf<String,String>()
+        if (active && !state.enabled("quiet")) {
+            if (state.enabled("inviteAlerts")) invites.forEach { events["${it.instance}:${it.createdAt}"] = "Game invitation" }
+            summary.forEach {
+                val key = "${it.key}:${it.createdAt}:${it.status}"
+                if (it.status == "pending" && it.recipient == me && state.enabled("requestAlerts")) events[key] = "Friend request"
+                if (it.status == "accepted" && it.sender == me && state.enabled("acceptAlerts")) events[key] = "Friend request accepted"
+            }
+        }
+        if (roster) reviewed.addAll(events.keys)
+        while (reviewed.size > 128) reviewed.remove(reviewed.first())
+        val unread = events.filterKeys { it !in reviewed }
+        val message = when (unread.size) {
+            0 -> ""
+            1 -> unread.values.first() + " · View Friends"
+            else -> "${unread.size} updates · View Friends"
+        }
+        publish(state.copy(alert = message, invites = invites, sent = sent))
+        inviteTimer?.cancel()
+        val expiry = (pending + sent.values).minOfOrNull { it.createdAt + FriendPolicy.INVITE_TTL_MS + 1 }
+        if (expiry != null) inviteTimer = scope.launch { delay((expiry-time).coerceAtLeast(1)); updateAlerts() }
+    }
+
+    fun invite(other: String, code: String) {
+        if (!FriendPolicy.protectedCode(code) || activity != "hosting" ||
+            state.entries.none { it.relationship.other(me) == other && it.available && it.relationship.status == "accepted" })
+            return status("Choose an available friend in a protected room.")
+        command("Invite unavailable. Check the room and wait six seconds between invitations.") {
+            val meta = root.child("friendRooms/$code/meta").get().await()
+            val instance = meta.child("instance").value as String
+            check(activity == "hosting" && meta.child("host").value == me)
+            val invite = mapOf("roomCode" to code,"createdAt" to ServerValue.TIMESTAMP,"instance" to instance)
+            val path = "friendInvites/$other/$me"
+            root.updateChildren(mapOf(path to invite,"friendInviteRate/$me" to mapOf("at" to ServerValue.TIMESTAMP,"peer" to other))).await()
+            val at = root.child(path).get().await().child("createdAt").asLong()
+            if (activity == "hosting") {
+                publish(state.copy(sent = state.sent + (other to FriendInvite(me,code,at,instance))))
+                updateAlerts()
+            }
+            "Game invitation sent."
+        }
+    }
+
+    fun acceptInvite(invite: FriendInvite, onJoin: (String) -> Unit) {
+        if (closed || !menu || !foreground || state.loading || !state.connected || invite !in state.invites ||
+            !FriendPolicy.fresh(invite.createdAt, now(), FriendPolicy.INVITE_TTL_MS))
+            return status("Invitation unavailable.")
+        // The room manager atomically claims a seat and consumes this exact invitation.
+        onJoin(invite.roomCode)
+    }
+
+    fun cancelInvite(recipient: String) {
+        val invite = state.sent[recipient] ?: return
+        discard(recipient,invite)
+    }
+
+    fun dismissInvite(invite: FriendInvite) = discard(me,invite)
+
+    private fun discard(recipient: String, invite: FriendInvite) {
+        if (closed || !state.connected) return
+        val epoch = generation
+        val ref = root.child("friendInvites/$recipient/${invite.sender}")
+        ref.runTransaction(object : Transaction.Handler {
+            override fun doTransaction(data: MutableData): Transaction.Result {
+                if (data.value != null && (data.child("instance").value != invite.instance ||
+                    data.child("createdAt").value != invite.createdAt || data.child("joined").value == true))
+                    return Transaction.abort()
+                data.value = null
+                return Transaction.success(data)
+            }
+            override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+                if (closed || epoch != generation) return
+                if (recipient != me) publish(state.copy(sent = state.sent - recipient))
+                status(if (committed && error == null) "Invitation closed." else "Invitation changed or already accepted.")
+            }
+        },false)
+    }
 }

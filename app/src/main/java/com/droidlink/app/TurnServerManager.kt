@@ -20,6 +20,12 @@ object TurnServerManager {
         onResult: (Result<List<PeerConnection.IceServer>>) -> Unit
     ) {
 
+        // Emulator builds can use direct LAN ICE. Never request paid relay credentials.
+        if (BuildConfig.FRIENDS_LOCAL) {
+            onResult(Result.success(emptyList()))
+            return
+        }
+
         Thread {
             var lastError: Exception? = null
             repeat(MAX_ATTEMPTS) { attempt ->

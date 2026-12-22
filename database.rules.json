@@ -96,7 +96,7 @@
         ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && auth.uid === $uid",
         "$setting": {
-          ".validate": "$setting.matches(/^(visible|requests|invites|quiet)$/) && newData.isBoolean()"
+          ".validate": "$setting.matches(/^(visible|requests|invites|quiet|requestAlerts|acceptAlerts|inviteAlerts)$/) && newData.isBoolean()"
         }
       }
     },
@@ -153,10 +153,185 @@
         }
       }
     },
+    "friendRooms": {
+      "$code": {
+        ".write": "auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid && !newData.exists()",
+        "meta": {
+          ".read": "(auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid) || (auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').isString() && root.child('friendLinks').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('status').val() === 'accepted' && !root.child('friendBlocks').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).exists() && !root.child('friendBlocks').child(root.child('friendRooms').child($code).child('meta').child('host').val()).child(auth.uid).exists() && root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('roomCode').val() === $code && root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('instance').val() === root.child('friendRooms').child($code).child('meta').child('instance').val() && root.child('friendRooms').child($code).child('meta').child('createdAt').val() > now - 7200000 && root.child('friendRooms').child($code).child('live').val() > now - 150000 && (root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('joined').val() === true || (root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('createdAt').val() > now - 120000 && root.child('friendPrefs').child(auth.uid).child('invites').val() !== false && root.child('friendPrefs').child(auth.uid).child('quiet').val() !== true)))",
+          ".write": "auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && $code.matches(/^0[0-9]{5}$/) && !data.parent().exists() && newData.child('host').val() === auth.uid && root.child('friendProfiles').child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['host','instance','createdAt','appVersion','protocolVersion'])",
+          "host": {
+            ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+          },
+          "instance": {
+            ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+          },
+          "createdAt": {
+            ".validate": "newData.val() === now"
+          },
+          "appVersion": {
+            ".validate": "newData.val().matches(/^[A-Za-z0-9._+-]{1,32}$/)"
+          },
+          "protocolVersion": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 1000"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "live": {
+          ".write": "auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid",
+          ".validate": "newData.val() === now"
+        },
+        "claims": {
+          ".read": "(auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid) || (auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').isString() && root.child('friendLinks').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('status').val() === 'accepted' && !root.child('friendBlocks').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).exists() && !root.child('friendBlocks').child(root.child('friendRooms').child($code).child('meta').child('host').val()).child(auth.uid).exists() && root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('roomCode').val() === $code && root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('instance').val() === root.child('friendRooms').child($code).child('meta').child('instance').val() && root.child('friendRooms').child($code).child('meta').child('createdAt').val() > now - 7200000 && root.child('friendRooms').child($code).child('live').val() > now - 150000 && (root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('joined').val() === true || (root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('createdAt').val() > now - 120000 && root.child('friendPrefs').child(auth.uid).child('invites').val() !== false && root.child('friendPrefs').child(auth.uid).child('quiet').val() !== true)))",
+          "$slot": {
+            ".read": "auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('claims').child($slot).child('uid').val() === auth.uid",
+            ".write": "$slot.matches(/^[234]$/) && (((auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('claims').child($slot).child('uid').val() === auth.uid) && !newData.exists()) || (!data.exists() && newData.exists() && auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').isString() && root.child('friendLinks').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('status').val() === 'accepted' && !root.child('friendBlocks').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).exists() && !root.child('friendBlocks').child(root.child('friendRooms').child($code).child('meta').child('host').val()).child(auth.uid).exists() && root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('roomCode').val() === $code && root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('instance').val() === root.child('friendRooms').child($code).child('meta').child('instance').val() && root.child('friendRooms').child($code).child('meta').child('createdAt').val() > now - 7200000 && root.child('friendRooms').child($code).child('live').val() > now - 150000 && (root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('joined').val() === true || (root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('createdAt').val() > now - 120000 && root.child('friendPrefs').child(auth.uid).child('invites').val() !== false && root.child('friendPrefs').child(auth.uid).child('quiet').val() !== true))))",
+            ".validate": "newData.hasChildren(['uid','joinerId','claimedAt','displayName','appVersion','protocolVersion','inviteAt']) && newData.child('uid').val() === auth.uid && newData.child('appVersion').val() === root.child('friendRooms').child($code).child('meta').child('appVersion').val() && newData.child('protocolVersion').val() === root.child('friendRooms').child($code).child('meta').child('protocolVersion').val() && newData.child('inviteAt').val() === root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('createdAt').val() && newData.parent().parent().parent().parent().child('friendSeats').child(auth.uid).child('code').val() === $code && newData.parent().parent().parent().parent().child('friendSeats').child(auth.uid).child('slot').val() === $slot && newData.parent().parent().parent().parent().child('friendSeats').child(auth.uid).child('joinerId').val() === newData.child('joinerId').val() && newData.parent().parent().parent().parent().child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('joined').val() === true && newData.parent().parent().parent().parent().child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('createdAt').val() === root.child('friendInvites').child(auth.uid).child(root.child('friendRooms').child($code).child('meta').child('host').val()).child('createdAt').val() && root.child('friendRooms').child($code).child('slots').child($slot).child('offer').exists()",
+            "uid": {
+              ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+            },
+            "joinerId": {
+              ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+            },
+            "displayName": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+            },
+            "claimedAt": {
+              ".validate": "newData.val() === now"
+            },
+            "appVersion": {
+              ".validate": "newData.isString()"
+            },
+            "protocolVersion": {
+              ".validate": "newData.isNumber()"
+            },
+            "inviteAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "slots": {
+          "$slot": {
+            ".read": "$slot.matches(/^[234]$/) && ((auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid) || (auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('claims').child($slot).child('uid').val() === auth.uid))",
+            ".write": "$slot.matches(/^[234]$/) && auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid && !newData.exists()",
+            "offer": {
+              ".write": "$slot.matches(/^[234]$/) && auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid",
+              ".validate": "newData.isString() && newData.val().length >= 16 && newData.val().length <= 262144"
+            },
+            "answer": {
+              ".write": "$slot.matches(/^[234]$/) && auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('claims').child($slot).child('uid').val() === auth.uid && newData.exists()",
+              ".validate": "newData.isString() && newData.val().length >= 16 && newData.val().length <= 262144"
+            },
+            "hostCandidates": {
+              "$id": {
+                ".write": "$slot.matches(/^[234]$/) && auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('meta').child('host').val() === auth.uid && !data.exists()",
+                ".validate": "newData.hasChildren(['candidate','sdpMLineIndex','createdAt'])",
+                "candidate": {
+                  ".validate": "newData.isString() && newData.val().length <= 4096"
+                },
+                "sdpMid": {
+                  ".validate": "newData.isString() && newData.val().length <= 64"
+                },
+                "sdpMLineIndex": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16"
+                },
+                "createdAt": {
+                  ".validate": "newData.val() === now"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "clientCandidates": {
+              "$id": {
+                ".write": "$slot.matches(/^[234]$/) && auth != null && auth.uid.matches(/^[A-Za-z0-9_-]{20,128}$/) && root.child('friendRooms').child($code).child('claims').child($slot).child('uid').val() === auth.uid && !data.exists()",
+                ".validate": "newData.hasChildren(['candidate','sdpMLineIndex','createdAt'])",
+                "candidate": {
+                  ".validate": "newData.isString() && newData.val().length <= 4096"
+                },
+                "sdpMid": {
+                  ".validate": "newData.isString() && newData.val().length <= 64"
+                },
+                "sdpMLineIndex": {
+                  ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 16"
+                },
+                "createdAt": {
+                  ".validate": "newData.val() === now"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "friendSeats": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && (!data.exists() || !root.child('friendRooms').child(data.child('code').val()).child('claims').child(data.child('slot').val()).exists() || root.child('friendRooms').child(data.child('code').val()).child('claims').child(data.child('slot').val()).child('joinerId').val() !== data.child('joinerId').val() || (!newData.exists() && !newData.parent().parent().child('friendRooms').child(data.child('code').val()).child('claims').child(data.child('slot').val()).exists()))",
+        ".validate": "newData.hasChildren(['code','slot','joinerId']) && newData.parent().parent().child('friendRooms').child(newData.child('code').val()).child('claims').child(newData.child('slot').val()).child('uid').val() === auth.uid && newData.parent().parent().child('friendRooms').child(newData.child('code').val()).child('claims').child(newData.child('slot').val()).child('joinerId').val() === newData.child('joinerId').val()",
+        "code": {
+          ".validate": "newData.val().matches(/^0[0-9]{5}$/)"
+        },
+        "slot": {
+          ".validate": "newData.val().matches(/^[234]$/)"
+        },
+        "joinerId": {
+          ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "friendInviteRate": {
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid && newData.exists() && root.child('friendProfiles').child($uid).exists() && (!data.exists() || data.child('at').val() <= now - 6000)",
+        ".validate": "newData.hasChildren(['peer','at'])",
+        "peer": {
+          ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/) && newData.val() !== auth.uid"
+        },
+        "at": {
+          ".validate": "newData.val() === now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "friendInvites": {
       "$recipient": {
+        ".indexOn": [
+          "createdAt"
+        ],
+        ".read": "auth != null && auth.uid === $recipient && query.orderByChild === 'createdAt' && query.limitToLast != null && query.limitToLast <= 25",
         "$sender": {
-          ".write": "auth != null && (auth.uid === $sender || auth.uid === $recipient) && !newData.exists()"
+          ".read": "auth != null && (auth.uid === $sender || auth.uid === $recipient)",
+          ".write": "auth != null && (( !newData.exists() && (auth.uid === $sender || auth.uid === $recipient)) || (auth.uid === $sender && $sender !== $recipient && root.child('friendLinks').child($sender).child($recipient).child('status').val() === 'accepted' && !root.child('friendBlocks').child($sender).child($recipient).exists() && !root.child('friendBlocks').child($recipient).child($sender).exists() && root.child('friendPrefs').child($recipient).child('invites').val() !== false && root.child('friendPrefs').child($recipient).child('quiet').val() !== true && root.child('friendRooms').child(newData.child('roomCode').val()).child('meta').child('host').val() === auth.uid && root.child('friendRooms').child(newData.child('roomCode').val()).child('meta').child('instance').val() === newData.child('instance').val() && root.child('friendRooms').child(newData.child('roomCode').val()).child('live').val() > now - 150000 && root.child('friendRooms').child(newData.child('roomCode').val()).child('meta').child('createdAt').val() > now - 7200000 && newData.child('createdAt').val() === now && !newData.child('joined').exists() && (!data.exists() || data.child('instance').val() !== newData.child('instance').val() || data.child('createdAt').val() <= now - 120000) && newData.parent().parent().parent().child('friendInviteRate').child($sender).child('at').val() === now && newData.parent().parent().parent().child('friendInviteRate').child($sender).child('peer').val() === $recipient && (!root.child('friendInviteRate').child(auth.uid).exists() || root.child('friendInviteRate').child(auth.uid).child('at').val() <= now - 6000) && ((root.child('friendRooms').child(newData.child('roomCode').val()).child('slots/2/offer').exists() && !root.child('friendRooms').child(newData.child('roomCode').val()).child('claims/2').exists()) || (root.child('friendRooms').child(newData.child('roomCode').val()).child('slots/3/offer').exists() && !root.child('friendRooms').child(newData.child('roomCode').val()).child('claims/3').exists()) || (root.child('friendRooms').child(newData.child('roomCode').val()).child('slots/4/offer').exists() && !root.child('friendRooms').child(newData.child('roomCode').val()).child('claims/4').exists()))) || (auth.uid === $recipient && !data.child('joined').exists() && newData.child('joined').val() === true && newData.child('roomCode').val() === data.child('roomCode').val() && newData.child('instance').val() === data.child('instance').val() && newData.child('createdAt').val() === data.child('createdAt').val() && newData.parent().parent().parent().child('friendSeats').child($recipient).child('code').val() === data.child('roomCode').val() && newData.parent().parent().parent().child('friendRooms').child(newData.parent().parent().parent().child('friendSeats').child($recipient).child('code').val()).child('claims').child(newData.parent().parent().parent().child('friendSeats').child($recipient).child('slot').val()).child('uid').val() === auth.uid && newData.parent().parent().parent().child('friendRooms').child(newData.parent().parent().parent().child('friendSeats').child($recipient).child('code').val()).child('claims').child(newData.parent().parent().parent().child('friendSeats').child($recipient).child('slot').val()).child('inviteAt').val() === data.child('createdAt').val()))",
+          ".validate": "newData.hasChildren(['roomCode','instance','createdAt'])",
+          "roomCode": {
+            ".validate": "newData.val().matches(/^0[0-9]{5}$/)"
+          },
+          "instance": {
+            ".validate": "newData.val().matches(/^[A-Za-z0-9_-]{20,128}$/)"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "joined": {
+            ".validate": "newData.val() === true"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     }

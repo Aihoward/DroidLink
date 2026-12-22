@@ -11,6 +11,7 @@ object FriendPolicy {
     const val INVITE_TTL_MS = 120_000L
     const val DAY_MS = 86_400_000L
     const val MAX_REQUESTS = 20
+    fun protectedCode(code: String) = BuildConfig.FRIENDS_LOCAL && code.startsWith("0") && SessionSecurityPolicy.validRoomCode(code)
     fun validId(id: String) = idPattern.matches(id)
     fun requestKey(sender: String, recipient: String) =
         if (sender < recipient) "$sender:$recipient" else "$recipient:$sender"
@@ -20,7 +21,9 @@ object FriendPolicy {
         val term = input.trim()
         return if (term.startsWith("@")) handle(term)?.let { "@$it" } else term.takeIf(::validId)
     }
-    fun fresh(timestamp: Long, now: Long, ttl: Long) = timestamp > 0L && now >= timestamp && now - timestamp <= ttl
+    // RTDB's serverTimeOffset is an estimate. Don't discard a server-confirmed event
+    // when it arrives just ahead of the clock. The rules use authoritative now.
+    fun fresh(timestamp: Long, now: Long, ttl: Long) = timestamp > 0L && timestamp <= now + SessionSecurityPolicy.CLOCK_MARGIN_MS && now - timestamp <= ttl
 
     // Priority across all devices of one user. Stale connections cannot make someone available.
     fun availability(sessions: List<Pair<String,Long>>, now: Long, connected: Boolean): String {
@@ -55,13 +58,15 @@ data class FriendEntry(val relationship: FriendRelationship, val displayName: St
         else -> "Offline or hidden"
     }
 }
-data class FriendInvite(val sender: String, val roomCode: String, val createdAt: Long, val displayName: String = "Player")
+data class FriendInvite(val sender: String, val roomCode: String, val createdAt: Long, val instance: String, val displayName: String = "Player")
 data class FriendResult(val id: String, val name: String)
 data class FriendState(
     val id: String = "",
     val loading: Boolean = false,
     val status: String = "",
     val entries: List<FriendEntry> = emptyList(),
+    val sent: Map<String, FriendInvite> = emptyMap(),
+    val alert: String = "",
     val invites: List<FriendInvite> = emptyList(),
     val blocked: Set<String> = emptySet(),
     val profileName: String = "",

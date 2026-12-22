@@ -105,11 +105,13 @@ class MainActivity : ComponentActivity() {
     private var friendState by mutableStateOf(FriendState())
     private val friendsRepository by lazy { FriendsRepository {
         if (it.id != friendState.id) {
+            if (it.id.isEmpty()) friendsOnly = false
             getSharedPreferences("droid_link_profile", MODE_PRIVATE).edit()
                 .putBoolean("friends_enabled", it.id.isNotEmpty()).apply()
         }
         friendState = it
     } }
+    private var friendsOnly by mutableStateOf(false)
     private var friendInvitePicker by mutableStateOf(false)
     private lateinit var networkMonitor: NetworkStateMonitor
     private var controllerBackend: ControllerBackend = TransportOnlyBackend()
@@ -592,6 +594,9 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        if (mainPage == "home" && friendState.alert.isNotEmpty()) {
+            NeonTextButton(friendState.alert, compact = true) { mainPage = "friends" }
+        }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when (mainPage) {
                 "profile" -> ProfileScreen()
@@ -604,7 +609,7 @@ class MainActivity : ComponentActivity() {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             NavButton("HOME", mainPage == "home") { mainPage = "home" }
-            if (BuildConfig.FRIENDS_LOCAL) NavButton(if (friendState.invites.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
+            if (BuildConfig.FRIENDS_LOCAL) NavButton(if (friendState.alert.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
             NavButton("STATS", mainPage == "stats") { mainPage = "stats" }
             NavButton("ABOUT", mainPage == "about") { mainPage = "about" }
         }
@@ -623,7 +628,7 @@ class MainActivity : ComponentActivity() {
                     friendsRepository.acceptInvite(invite) { code ->
                         if (mode == "menu" && !sessionStarting && !sessionActive && generation == sessionGeneration) {
                             mode = "client"
-                            startJoin(code)
+                            startJoin(code, invite = invite)
                         }
                     }
                 }
@@ -647,9 +652,17 @@ class MainActivity : ComponentActivity() {
                                     Text(entry.displayName, fontWeight = FontWeight.Bold)
                                     Text(entry.label, fontSize = 12.sp)
                                 }
-                                TextButton(enabled = entry.available && !friendState.loading, onClick = { friendsRepository.invite(entry.relationship.other(friendState.id), hostRoomCode) }) { Text("Invite") }
+                                val peer = entry.relationship.other(friendState.id)
+                                if (peer in friendState.sent) {
+                                    TextButton(onClick = { friendsRepository.cancelInvite(peer) }) { Text("Cancel") }
+                                } else TextButton(enabled = entry.available && !friendState.loading && hostClaimedSlots.size < 3,
+                                    onClick = { friendsRepository.invite(peer,hostRoomCode) }) { Text("Invite") }
                             }
                         }
+                    }
+                    Row {
+                        if (friendState.previousPage) TextButton(onClick = { friendsRepository.turnPage(false) }) { Text("Previous") }
+                        if (friendState.nextPage) TextButton(onClick = { friendsRepository.turnPage(true) }) { Text("Next") }
                     }
                     if (friendState.status.isNotBlank()) Text(friendState.status, fontSize = 12.sp)
                 }
@@ -771,11 +784,15 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun HostScreen(onStart: () -> Unit, onBack: () -> Unit) = ScreenFrame("DROID LINK HOST", onBack) {
         StatusCard {
+            if (BuildConfig.FRIENDS_LOCAL && friendState.id.isNotEmpty() && !sessionStarting && hostRoomCode.isEmpty()) {
+                SettingSwitch("Friends by invitation",friendsOnly) { friendsOnly = it }
+                Text(if (friendsOnly) "Only invited friends may join." else "Anyone with the code can join.",color = mutedText,fontSize = 12.sp)
+            }
             Text("ROOM CODE", color = mutedText, fontSize = 12.sp, letterSpacing = 2.sp)
             Text(hostRoomCode.ifEmpty { "— — — — — —" }, color = neonGreen, fontWeight = FontWeight.Black, fontSize = 38.sp, letterSpacing = 6.sp)
             if (hostRoomCode.isNotEmpty()) {
                 NeonTextButton("COPY CODE", compact = true) { copyRoomCode() }
-                if (BuildConfig.FRIENDS_LOCAL) NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
+                if (FriendPolicy.protectedCode(hostRoomCode)) NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
             }
             Text(friendlyStatus(hostStatus.ifEmpty { "Ready to start" }), color = Color.White, textAlign = TextAlign.Center)
         }
@@ -945,7 +962,7 @@ class MainActivity : ComponentActivity() {
                 CompactSessionButton("AUDIO") { sessionMenuOpen = false; sessionGameAudioOpen = true }
                 CompactSessionButton("SETTINGS") { sessionMenuOpen = false; sessionSettingsOpen = true }
             }
-            if (BuildConfig.FRIENDS_LOCAL && mode == "host" && hostRoomCode.isNotEmpty()) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
+            if (mode == "host" && FriendPolicy.protectedCode(hostRoomCode)) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
             if (mode == "client") SessionActionButton("RECOVER VIDEO", filled = false) { recoverJoin("Manual video recovery", automatic = false) }
             SessionActionButton("DISCONNECT", destructive = true) { disconnectSession() }
         }
@@ -1423,7 +1440,11 @@ class MainActivity : ComponentActivity() {
         sessionStarting = true; hostStatus = "Creating room..."
         audioStatus = "Preparing playback audio capture..."
         firebase.createRoom(localParticipantMetadata(), { code ->
-            if (generation != sessionGeneration) { staleSessionCallback("create room", generation); return@createRoom }
+            if (generation != sessionGeneration) {
+                if (FriendPolicy.protectedCode(code)) firebase.deleteRoom(code)
+                staleSessionCallback("create room", generation)
+                return@createRoom
+            }
             activeSessionId = code
             hostRoomCode = code; hostStatus = "Loading TURN credentials..."
             player2Classification = "Unknown"
@@ -1468,7 +1489,7 @@ class MainActivity : ComponentActivity() {
                     requestScreenCapture()
                 }
             }, onError = { runOnUiThread { hostStatus = "PeerConnection error: $it"; sessionStarting = false } })
-        }, { hostStatus = "Room error: $it"; sessionStarting = false })
+        }, { if (generation == sessionGeneration) { hostStatus = "Room error: $it"; sessionStarting = false } }, privateRoom = friendsOnly)
     }
 
     private fun publishInitialHostOffers(code: String, generation: Long) {
@@ -1725,7 +1746,7 @@ class MainActivity : ComponentActivity() {
     private fun hostSlotOwner(slot: Int, generation: Long) = "host-P$slot-$generation"
     private fun joinSlotOwner(assignment: RemoteSlotAssignment, generation: Long) = "join-P${assignment.playerSlot}-${assignment.joinerId}-$generation"
 
-    private fun startJoin(code: String, recovery: Boolean = false, oldSlot: Int? = null, oldOffer: String? = null) {
+    private fun startJoin(code: String, recovery: Boolean = false, oldSlot: Int? = null, oldOffer: String? = null, invite: FriendInvite? = null) {
         if (code.length != 6) { clientStatus = "Enter a 6-digit room code"; return }
         if (sessionStarting) return
         cleanupSession(deleteHostRoom = true)
@@ -1756,7 +1777,7 @@ class MainActivity : ComponentActivity() {
                 }
                 else staleSessionCallback("P${assignment.playerSlot} offer", generation)
             }, { error -> if (isCurrentSession(generation, code)) transitionJoinFailure("Offer load failed: $error") })
-        }, { if (isCurrentSession(generation, code)) transitionJoinFailure("Join failed: $it") else staleSessionCallback("join failure", generation) })
+        }, { if (isCurrentSession(generation, code)) transitionJoinFailure("Join failed: $it") else staleSessionCallback("join failure", generation) }, invite = invite, recovery = recovery)
     }
 
     private fun prepareJoinPeer(code: String, offer: String, assignment: RemoteSlotAssignment, generation: Long) {

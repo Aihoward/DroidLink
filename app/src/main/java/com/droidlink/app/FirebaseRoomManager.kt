@@ -20,12 +20,19 @@ class FirebaseRoomManager {
     // URL. Use the configured instance so staging Auth, friends and rooms
     // cannot accidentally point to different projects.
     private val rooms = DroidLinkFirebase.database.getReference("rooms")
+    private val protectedAdmission by lazy { FriendRoomAdmission(DroidLinkFirebase.database.reference) }
+    private fun roomRef(code: String) = if (FriendPolicy.protectedCode(code))
+        DroidLinkFirebase.database.getReference("friendRooms/$code") else rooms.child(code)
     private val valueListeners = mutableListOf<ValueRegistration>()
     private val childListeners = mutableListOf<ChildRegistration>()
     private val claimDisconnects = mutableMapOf<String, OnDisconnect>()
 
-    fun createRoom(metadata: MultiplayerParticipantMetadata, onSuccess: (String) -> Unit, onError: (String) -> Unit) {
+    fun createRoom(metadata: MultiplayerParticipantMetadata, onSuccess: (String) -> Unit, onError: (String) -> Unit, privateRoom: Boolean = false) {
         if (!SessionSecurityPolicy.validParticipantMetadata(metadata)) return onError("Invalid session metadata")
+        if (privateRoom) {
+            if (!BuildConfig.FRIENDS_LOCAL) return onError("Protected rooms are unavailable.")
+            return protectedAdmission.create(metadata,onSuccess,onError)
+        }
         createRoomAttempt(0, metadata, onSuccess, onError)
     }
 
@@ -55,10 +62,12 @@ class FirebaseRoomManager {
         })
     }
 
-    fun claimRemoteSlot(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata, onSuccess: (RemoteSlotAssignment) -> Unit, onError: (String) -> Unit) {
+    fun claimRemoteSlot(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata, onSuccess: (RemoteSlotAssignment) -> Unit, onError: (String) -> Unit, invite: FriendInvite? = null, recovery: Boolean = false) {
         if (!SessionSecurityPolicy.validRoomCode(code) || joinerId.isBlank() || !SessionSecurityPolicy.validParticipantMetadata(metadata)) {
             return onError("Invalid join request")
         }
+        if (FriendPolicy.protectedCode(code)) return protectedAdmission.claim(code,joinerId,metadata,invite,recovery,onSuccess,onError)
+        if (invite != null) return onError("Invalid private invitation")
         rooms.child(code).get().addOnSuccessListener { room ->
             if (!room.exists()) return@addOnSuccessListener onError("Room not found")
             val createdAt = room.child("createdAt").getValue(Long::class.java) ?: 0L
@@ -142,11 +151,15 @@ class FirebaseRoomManager {
 
     fun releaseRemoteSlot(code: String, assignment: RemoteSlotAssignment) {
         if (!SessionSecurityPolicy.validRoomCode(code) || !SessionSecurityPolicy.validRemoteSlot(assignment.playerSlot)) return
+        if (FriendPolicy.protectedCode(code)) return protectedAdmission.release(code,assignment)
         claimDisconnects.remove(assignment.joinerId)?.cancel()
         val claim = rooms.child(code).child("claims").child(assignment.playerSlot.toString())
         claim.runTransaction(object : Transaction.Handler {
             override fun doTransaction(data: MutableData): Transaction.Result {
-                if (data.child("joinerId").getValue(String::class.java) != assignment.joinerId) return Transaction.abort()
+                // A cold transaction starts with null. Let the server supply its current
+                // value and retry before deciding whether this player still owns the slot.
+                if (data.value != null && data.child("joinerId").getValue(String::class.java) != assignment.joinerId)
+                    return Transaction.abort()
                 data.value = null
                 return Transaction.success(data)
             }
@@ -160,7 +173,7 @@ class FirebaseRoomManager {
 
     fun listenForRemoteClaims(code: String, owner: String, onJoined: (RemoteParticipantClaim) -> Unit, onLeft: (RemoteParticipantClaim) -> Unit, onError: (String) -> Unit) {
         if (!SessionSecurityPolicy.validRoomCode(code)) return onError("Invalid room code")
-        val query = rooms.child(code).child("claims")
+        val query = roomRef(code).child("claims")
         val known = mutableMapOf<Int, RemoteParticipantClaim>()
         val listener = object : ChildEventListener {
             override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) = updateClaim(snapshot)
@@ -308,11 +321,12 @@ class FirebaseRoomManager {
 
     fun deleteRoom(code: String) {
         if (!SessionSecurityPolicy.validRoomCode(code)) return
+        if (FriendPolicy.protectedCode(code)) return protectedAdmission.delete(code)
         rooms.child(code).removeValue().addOnCompleteListener { Log.d(TAG, "Host room removed: success=${it.isSuccessful}") }
     }
 
     private fun validSignalTarget(code: String, slot: Int) =
         SessionSecurityPolicy.validRoomCode(code) && SessionSecurityPolicy.validRemoteSlot(slot)
 
-    private fun slotRef(code: String, slot: Int) = rooms.child(code).child("slots").child(slot.toString())
+    private fun slotRef(code: String, slot: Int) = roomRef(code).child("slots").child(slot.toString())
 }

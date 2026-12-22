@@ -18,6 +18,7 @@ class FriendPolicyTest {
     @Test fun expiryUsesServerTimeAndRejectsFutureTimestamps() {
         assertTrue(FriendPolicy.fresh(1_000L, 121_000L, FriendPolicy.INVITE_TTL_MS))
         assertFalse(FriendPolicy.fresh(1_000L, 121_001L, FriendPolicy.INVITE_TTL_MS))
+        assertTrue(FriendPolicy.fresh(9_200L, 9_000L, FriendPolicy.INVITE_TTL_MS))
         assertFalse(FriendPolicy.fresh(10_000L, 9_000L, FriendPolicy.INVITE_TTL_MS))
     }
     @Test fun relationshipMembershipIsSymmetric() {

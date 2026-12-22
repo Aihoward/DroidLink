@@ -149,7 +149,8 @@ fun FriendsContent(
                 }
                 if (state.id.isNotEmpty()) {
                     items(listOf("visible" to "Show availability", "requests" to "Allow friend requests",
-                        "invites" to "Allow game invites", "quiet" to "Do Not Disturb")) { (key,label) ->
+                        "invites" to "Allow game invites", "quiet" to "Do Not Disturb",
+                        "requestAlerts" to "Request alerts", "acceptAlerts" to "Acceptance alerts", "inviteAlerts" to "Invite alerts")) { (key,label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(label,Modifier.weight(1f),color = Color.White)
                             Switch(state.enabled(key),{ repo.preference(key,it) },enabled = ready,
@@ -199,7 +200,7 @@ fun FriendsContent(
                     Text("${invite.displayName} invited you to play", color = Color.White)
                     FriendRowActions {
                         FriendButton("ACCEPT",accent,ready) { onInvite(invite) }
-                        FriendButton("DECLINE",muted,ready) { repo.dismissInvite(invite.sender) }
+                        FriendButton("DECLINE",muted,ready) { repo.dismissInvite(invite) }
                     }
                 }
                 val accepted = tab == "Friends"

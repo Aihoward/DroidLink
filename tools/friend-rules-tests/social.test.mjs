@@ -233,3 +233,101 @@ test("an anonymous graph survives credential linking, verification, sign-out and
     await Promise.all([deleteApp(first.app),deleteApp(second.app)]);
   }
 });
+
+const code="012345", base="friendRooms/"+code, instance="i".repeat(32);
+const meta={host:A,instance,createdAt:serverTimestamp(),appVersion:"4.1",protocolVersion:1};
+const invitePath=id=>"friendInvites/"+id+"/"+A;
+async function createProtected(){
+  await set(ref(a,base+"/meta"),meta);
+  await set(ref(a,base+"/live"),serverTimestamp());
+  for (const n of [2,3,4]) await set(ref(a,base+"/slots/"+n+"/offer"),"placeholder sdp offer "+n);
+}
+const offerInvite=(to=B,db=a)=>write(db,{
+  [invitePath(to)]:{roomCode:code,instance,createdAt:serverTimestamp()},
+  ["friendInviteRate/"+A]:{peer:to,at:serverTimestamp()}
+});
+async function befriend(){
+  await send(a,A,B);
+  await accept(b,await read(b,path(B,A)));
+}
+async function claimSeat(db,id,n,extra={}) {
+  const invite=await read(db,invitePath(id));
+  const joinerId=id+n;
+  return write(db,{
+    [base+"/claims/"+n]:{uid:id,joinerId,inviteAt:invite.createdAt,claimedAt:serverTimestamp(),
+      appVersion:"4.1",protocolVersion:1,displayName:id[0],...extra},
+    ["friendSeats/"+id]:{code,slot:String(n),joinerId}, [invitePath(id)+"/joined"]:true
+  });
+}
+test("only a current host can send, cancel or delegate a protected seat",async()=>{
+  await befriend();
+  await assertFails(offerInvite());
+  await createProtected();
+  await assertFails(offerInvite(B,c));
+  await assertFails(get(ref(guest,base+"/meta")));
+  await assertFails(get(ref(b,base+"/claims")));
+  await assertFails(offerInvite(C));
+  await offerInvite();
+  await assertFails(offerInvite());
+  await assertFails(get(ref(c,invitePath(B))));
+  await assertFails(get(ref(b,base+"/slots/2/offer")));
+  await assertFails(claimSeat(b,B,2,{appVersion:"4.0"}));
+  await assertFails(claimSeat(b,B,2,{protocolVersion:2}));
+  await assertFails(claimSeat(b,B,1));
+  await assertFails(claimSeat(b,B,5));
+  await assertFails(set(ref(b,invitePath(B)+"/joined"),true));
+  await claimSeat(b,B,2);
+  await assertFails(claimSeat(b,B,3));
+  await assertSucceeds(get(ref(b,base+"/slots/2/offer")));
+  await assertFails(get(ref(b,base+"/slots/3/offer")));
+  await assertFails(set(ref(b,base+"/slots/2/offer"),"not authorized to offer"));
+  await set(ref(b,base+"/slots/2/answer"),"placeholder sdp answer");
+  await assertFails(remove(ref(c,base+"/claims/2")));
+  await assertFails(remove(ref(b,"friendSeats/"+B)));
+  await write(b,{[base+"/claims/2"]:null,["friendSeats/"+B]:null});
+  await assertFails(get(ref(b,base+"/slots/2/offer")));
+  await remove(ref(a,base));
+});
+for(const event of ["cancel","decline","expired","blocked","closed","reused","quiet","full"]){
+  test(event+" cannot consume a seat",async()=>{
+    await befriend();
+    await createProtected();
+    await offerInvite();
+    const old=await read(b,invitePath(B));
+    switch(event) {
+      case "cancel": await remove(ref(a,invitePath(B))); break;
+      case "decline": await remove(ref(b,invitePath(B))); break;
+      case "expired": await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),invitePath(B)+"/createdAt"),Date.now()-121000)); break;
+      case "blocked": await block(a,A,B); break;
+      case "closed": await remove(ref(a,base)); break;
+      case "reused": await remove(ref(a,base)); await set(ref(a,base+"/meta"),{...meta,instance:B}); break;
+      case "quiet": await set(ref(b,"friendPrefs/"+B+"/quiet"),true); break;
+      case "full": await env.withSecurityRulesDisabled(ctx=>set(ref(ctx.database(),base+"/claims"),{2:{uid:C},3:{uid:C},4:{uid:C}})); break;
+    }
+    await assertFails(write(b,{
+      [base+"/claims/2"]:{uid:B,joinerId:B,inviteAt:old.createdAt,claimedAt:serverTimestamp(),appVersion:"4.1",protocolVersion:1,displayName:"B"},
+      ["friendSeats/"+B]:{code,slot:"2",joinerId:B},[invitePath(B)+"/joined"]:true
+    }));
+    assert.equal(await read(b,"friendSeats/"+B),null);
+  });
+}
+test("P2, P3 and competing P4 claims have at most one winner per seat", async()=>{
+  await createProtected();
+  const participants=[B,C,"d".repeat(28),"e".repeat(28)];
+  const clients=participants.map(uid=>env.authenticatedContext(uid).database());
+  await env.withSecurityRulesDisabled(async ctx=>{
+    const admin=ctx.database();
+    for(const uid of participants) {
+      const edge={sender:A,recipient:uid,status:"accepted",createdAt:serverTimestamp()};
+      await write(admin,{[path(A,uid)]:edge,[path(uid,A)]:edge,
+        [invitePath(uid)]:{roomCode:code,instance,createdAt:serverTimestamp()}});
+    }
+  });
+  await claimSeat(clients[0],B,2);
+  await claimSeat(clients[1],C,3);
+  const result=await Promise.allSettled([2,3].map(i=>claimSeat(clients[i],participants[i],4)));
+  assert.equal(result.filter(x=>x.status==="fulfilled").length,1);
+  const claims=await read(a,base+"/claims");
+  assert.equal(claims[2].uid,B); assert.equal(claims[3].uid,C);
+  assert.ok(participants.slice(2).includes(claims[4].uid));
+});

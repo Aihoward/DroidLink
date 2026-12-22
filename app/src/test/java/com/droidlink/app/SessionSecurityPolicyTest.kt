@@ -13,6 +13,13 @@ class SessionSecurityPolicyTest {
         assertFalse(SessionSecurityPolicy.validRoomCode("12345A"))
     }
 
+    @Test fun clockMarginAllowsImmediateRoomLookupWithoutExtendingSignalAge() {
+        val now = 10_000_000L
+        assertTrue(SessionSecurityPolicy.fresh(now + 100L, now))
+        assertFalse(SessionSecurityPolicy.fresh(now + 751L, now))
+        assertFalse(SessionSecurityPolicy.fresh(now - SessionSecurityPolicy.MAX_SIGNAL_AGE_MS - 1, now))
+    }
+
     @Test fun rejectsMalformedOrOversizedSdp() {
         assertTrue(SessionSecurityPolicy.validSdp(validSdp))
         assertFalse(SessionSecurityPolicy.validSdp("v=0\r\nm=video"))

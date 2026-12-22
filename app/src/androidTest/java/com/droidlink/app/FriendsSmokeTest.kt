@@ -30,7 +30,11 @@ class FriendsSmokeTest {
         if (ui.onAllNodesWithText("SKIP").fetchSemanticsNodes().isNotEmpty()) ui.onNodeWithText("SKIP").performClick()
         see("FRIENDS")
         ui.onNodeWithText("FRIENDS").performClick()
-        if (FirebaseAuth.getInstance().currentUser == null) {
+        ui.waitUntil(15_000) {
+            ui.onAllNodesWithText("CONNECT FRIENDS").fetchSemanticsNodes().isNotEmpty() ||
+                ui.onAllNodesWithText("Requests").fetchSemanticsNodes().isNotEmpty()
+        }
+        if (ui.onAllNodesWithText("CONNECT FRIENDS").fetchSemanticsNodes().isNotEmpty()) {
             see("CONNECT FRIENDS")
             ui.onNodeWithText("CONNECT FRIENDS").performScrollTo().performClick()
         }
