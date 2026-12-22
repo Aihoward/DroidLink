@@ -68,7 +68,10 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Build the local-emulator test app
-        run: chmod +x gradlew && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+        run: |
+          chmod +x gradlew
+          # One retry covers a dependency download that fails for a moment.
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest || (sleep 20; ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest)
       # The test app talks only to loopback Firebase emulators. It is never uploaded or published.
       - name: Test Friends and room seats on Android 14
         uses: reactivecircus/android-emulator-runner@v2

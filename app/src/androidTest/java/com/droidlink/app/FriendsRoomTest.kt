@@ -63,7 +63,24 @@ class FriendsRoomTest {
                     eventually("claim dropped $round") { null in watch.seen }
                     DroidLinkFirebase.database.goOnline()
                     eventually("claim restored $round") { watch.seen.lastOrNull() == joiner }
+                    // Give the server time to register the next cleanup, so the next drop is visible.
+                    delay(1_000)
                 }
+                // Rapid drops can land before that cleanup exists. The seat may then never disappear,
+                // but the player must hold it afterwards and it must still be released by a later drop.
+                repeat(5) {
+                    DroidLinkFirebase.database.goOffline()
+                    delay(60)
+                    DroidLinkFirebase.database.goOnline()
+                    delay(120)
+                }
+                delay(5_000)
+                assertEquals("Seat after rapid drops",joiner,watch.seen.last())
+                watch.seen.clear()
+                DroidLinkFirebase.database.goOffline()
+                eventually("cleanup still registered") { null in watch.seen }
+                DroidLinkFirebase.database.goOnline()
+                eventually("final restore") { watch.seen.lastOrNull() == joiner }
                 manager.releaseRemoteSlot(code,seat)
                 eventually("deliberate leave") { watch.seen.last() == null }
                 delay(1_500)
