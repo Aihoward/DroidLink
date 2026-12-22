@@ -36,7 +36,13 @@ android {
     }
 
     buildTypes {
+        // No production Friends traffic until the staged rules have been reviewed.
+        debug {
+            buildConfigField("boolean", "FRIENDS_LOCAL", "true")
+        }
+
         release {
+            buildConfigField("boolean", "FRIENDS_LOCAL", "false")
             signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = false

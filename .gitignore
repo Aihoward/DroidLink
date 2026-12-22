@@ -25,3 +25,7 @@ local.properties
 *.pfx
 key.properties
 keystore.properties
+
+/tools/friend-rules-tests/node_modules/
+/firebase-debug.log
+/database-debug.log

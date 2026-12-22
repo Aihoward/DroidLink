@@ -408,7 +408,7 @@ class MainActivity : ComponentActivity() {
             localDisplayName = profile.displayName
             if (profile.hasCustomAvatar) profileAvatar = profileStore.loadAvatarBitmap()?.asImageBitmap()
         }
-        if (getSharedPreferences("droid_link_profile", MODE_PRIVATE).getBoolean("friends_enabled", false)) friendsRepository.start(localDisplayName)
+        if (BuildConfig.FRIENDS_LOCAL && getSharedPreferences("droid_link_profile", MODE_PRIVATE).getBoolean("friends_enabled", false)) friendsRepository.start(localDisplayName)
         enableImmersiveMode()
         ContextCompat.registerReceiver(this, projectionReadyReceiver, IntentFilter(ScreenCaptureService.ACTION_READY), ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -593,7 +593,7 @@ class MainActivity : ComponentActivity() {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             NavButton("HOME", mainPage == "home") { mainPage = "home" }
-            NavButton(if (friendState.invites.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
+            if (BuildConfig.FRIENDS_LOCAL) NavButton(if (friendState.invites.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
             NavButton("STATS", mainPage == "stats") { mainPage = "stats" }
             NavButton("ABOUT", mainPage == "about") { mainPage = "about" }
         }
@@ -847,7 +847,7 @@ class MainActivity : ComponentActivity() {
             Text(hostRoomCode.ifEmpty { "— — — — — —" }, color = neonGreen, fontWeight = FontWeight.Black, fontSize = 38.sp, letterSpacing = 6.sp)
             if (hostRoomCode.isNotEmpty()) {
                 NeonTextButton("COPY CODE", compact = true) { copyRoomCode() }
-                NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
+                if (BuildConfig.FRIENDS_LOCAL) NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
             }
             Text(friendlyStatus(hostStatus.ifEmpty { "Ready to start" }), color = Color.White, textAlign = TextAlign.Center)
         }
@@ -1017,7 +1017,7 @@ class MainActivity : ComponentActivity() {
                 CompactSessionButton("AUDIO") { sessionMenuOpen = false; sessionGameAudioOpen = true }
                 CompactSessionButton("SETTINGS") { sessionMenuOpen = false; sessionSettingsOpen = true }
             }
-            if (mode == "host" && hostRoomCode.isNotEmpty()) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
+            if (BuildConfig.FRIENDS_LOCAL && mode == "host" && hostRoomCode.isNotEmpty()) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
             if (mode == "client") SessionActionButton("RECOVER VIDEO", filled = false) { recoverJoin("Manual video recovery", automatic = false) }
             SessionActionButton("DISCONNECT", destructive = true) { disconnectSession() }
         }

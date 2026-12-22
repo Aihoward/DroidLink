@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:name=".LocalFirebaseApplication" android:networkSecurityConfig="@xml/local_firebase_network">
         <activity android:name="com.droidlink.app.RenderProbeActivity"
             android:exported="true" android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"

@@ -1,10 +1,10 @@
 # DroidLink 4.1 · Development handoff
 
-**Phase 1 complete · Awaiting roadmap approval · Phase 2 has not started**
+**Phase 2 in progress · $0 Firebase constraint · local tests only**
 
-Local branch `feat/v4.1-friends` in the attached DroidLink worktree. Do not start Phase 2 until the owner approves the roadmap. No production operations, paid infrastructure, publishing or remote Git updates are authorized by this checkpoint.
+Local branch `feat/v4.1-friends` in the attached DroidLink worktree. Owner approved continued development on the free plan. Later entries supersede the initial proposal. No production operations, paid infrastructure, publishing or remote Git updates are authorized by this checkpoint.
 
-## 2026-12-22 · Roadmap milestone and resume point
+## 2026-12-22 · Original roadmap milestone (historical)
 
 1. Read the [roadmap](DROIDLINK_4.1_ROADMAP.md) for milestones and [architecture](DROIDLINK_4.1_ARCHITECTURE.md) for the current versus proposed data model. The branch is local. Resume in the attached checkout with `git status -sb` and `git log -4 --oneline`. Recheck the PR head for intervening changes before integrating. Keep the stable checkout, website branch and PR intact.
 2. Checkpoint `64b143d` records the audit and baseline checks. Checkpoint `d8f6409` adds `DROIDLINK_4.1_ROADMAP.md` and completes `DROIDLINK_4.1_ARCHITECTURE.md`. The handoff commit updates only this log and can be found with `git log -1 --grep="record Phase 1 approval gate"`. No application or database changes. No implementation milestone beyond Phase 1 is complete.
@@ -30,3 +30,9 @@ For each further milestone record branch and commit, completed work and phase, p
 * Local macOS, Android Studio JBR 25.0.2, API 37, NDK 27.0.12077973. Ran `./gradlew --console=plain :app:testDebugUnitTest :app:lintRelease :app:compileReleaseKotlin` on unchanged source. Gradle succeeded. JUnit XML across 27 suites reports **128 tests, 0 failed, 0 errors, 0 skipped**. Release Kotlin compilation succeeded. Release lint XML reports **0 errors, 50 warnings, 1 hint**. Use this count for this run. Older Windows notes report 49 warnings.
 * Copied the checked-in rules, `firebase.json` and `tools/friend-rules-tests/` to a scratch directory. Installed dependencies there, used Node 24.19.0, Firebase CLI 16.0.1 and RTDB emulator 4.11.2. Ran `firebase emulators:exec --only database --project demo-droidlink "npm test --prefix tools/friend-rules-tests"`. **1 scenario passed, 0 failed**. Compared the rules and test source with the checkout. Negative permission assertions are expected. The suite models synthetic authenticated users and an anonymous room write. It does not exercise real sign-in, server host identity or simultaneous enrollment.
 * No APK assembled, signed, installed or published. No device, instrumented, gamepad, multi-device, performance, upgrade, live Auth, production rules, TURN or live service tests. The repository’s `GhostServicesSmokeTest` can create a real room and request credentials. It was deliberately excluded.
+
+## 2026-12-22 · 2A · local-only cost boundary and contract tests
+
+The owner authorized development at $0. The Firebase console for the app’s configured project showed **Spark plan** on December 22. This replaces the proposed Functions/Blaze path. No billing settings, providers, live rules or remote branches changed. On Spark, exhausted quotas can interrupt shared room signaling. Do not use a billing upgrade as fallback.
+
+Branch `feat/v4.1-friends`, checkpoint subject `test: isolate Friends on local Firebase and specify relationship races`. Added debug-only demo resources, loopback network config and application initialization, build flags, guard in MainActivity and FriendsRepository, emulator ports in firebase.json, pinned test dependencies, CI, ignores and contract tests. Confirmed expected red baseline on the old rules (3 of 4 scenarios failed, guest room passed) and old directional key (1 of 3 Kotlin tests failed). No device results. Next implement atomic peer records, privacy checks and lookup/send throttles in RTDB rules, then rerun both suites.

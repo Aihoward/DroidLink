@@ -11,7 +11,9 @@ class FriendPolicyTest {
         assertFalse(FriendPolicy.canRequest(self, self))
         assertFalse(FriendPolicy.canRequest(self, "../friendProfiles"))
         assertFalse(FriendPolicy.canRequest(self, "short"))
-        assertEquals("${self}_${other}", FriendPolicy.requestKey(self, other))
+        assertEquals("${self}:${other}", FriendPolicy.requestKey(self, other))
+        assertEquals(FriendPolicy.requestKey(self, other), FriendPolicy.requestKey(other, self))
+        assertNotEquals(FriendPolicy.requestKey(self + "_", other), FriendPolicy.requestKey(self, "_" + other))
     }
     @Test fun expiryUsesServerTimeAndRejectsFutureTimestamps() {
         assertTrue(FriendPolicy.fresh(1_000L, 121_000L, FriendPolicy.INVITE_TTL_MS))

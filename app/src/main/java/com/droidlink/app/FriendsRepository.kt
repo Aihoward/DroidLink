@@ -39,6 +39,7 @@ class FriendsRepository(private val onState: (FriendState) -> Unit) {
     private fun now() = System.currentTimeMillis() + clockOffset
 
     fun start(displayName: String) {
+        if (!BuildConfig.FRIENDS_LOCAL) return
         currentName = ProfilePolicy.normalizeDisplayName(displayName)
         if (closed || started || state.loading) return
         publish(state.copy(loading = true, status = "Connecting to friends..."))

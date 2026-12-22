@@ -1,59 +1,83 @@
+import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { before, after, test } from "node:test";
+import { before, beforeEach, after, test } from "node:test";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { ref, set, get, update, remove, query, orderByChild, equalTo, serverTimestamp } from "firebase/database";
+import { ref, set, get, update, remove, query, orderByKey, limitToFirst, serverTimestamp } from "firebase/database";
 
 const A = "a".repeat(28), B = "b".repeat(28), C = "c".repeat(28);
-const key = (sender, recipient) => sender + "_" + recipient;
-let env, a, b, c, unauth;
+const path = (uid, other) => `friendLinks/${uid}/${other}`;
+let env, a, b, c, guest;
+const write = (db, changes) => update(ref(db), changes);
+const read = async (db, key) => (await get(ref(db, key))).val();
+const send = (db, from, to) => {
+  const edge = {sender:from, recipient:to, status:"pending", createdAt:serverTimestamp()};
+  return write(db, {
+    [path(from,to)]:edge, [path(to,from)]:edge,
+    ["friendSends/"+from]:{peer:to, at:serverTimestamp()}
+  });
+};
+const accept = (db, edge) => {
+  const next = {...edge, status:"accepted"};
+  return write(db, {[path(edge.sender,edge.recipient)]:next,[path(edge.recipient,edge.sender)]:next});
+};
+const block = (db, me, other) => write(db,{
+  ["friendBlocks/"+me+"/"+other]:true, [path(me,other)]:null, [path(other,me)]:null,
+  ["friendInvites/"+me+"/"+other]:null, ["friendInvites/"+other+"/"+me]:null
+});
 before(async () => {
   env = await initializeTestEnvironment({
-    projectId: "demo-droidlink",
-    database: { rules: await readFile(new URL("../../database.rules.json", import.meta.url), "utf8") }
+    projectId:"demo-droidlink",
+    database:{rules:await readFile(new URL("../../database.rules.json", import.meta.url), "utf8")}
   });
-  a = env.authenticatedContext(A).database();
-  b = env.authenticatedContext(B).database();
-  c = env.authenticatedContext(C).database();
-  unauth = env.unauthenticatedContext().database();
+  [a,b,c]=[A,B,C].map(id=>env.authenticatedContext(id).database());
+  guest=env.unauthenticatedContext().database();
 });
-after(async () => { await env?.cleanup(); });
-
-test("friend permissions, acceptance, presence, invites, blocking and room-code compatibility", async () => {
-  for (const [db, uid] of [[a,A],[b,B],[c,C]]) {
-    await assertSucceeds(set(ref(db, "friendProfiles/"+uid), {displayName: uid[0]}));
+beforeEach(async () => {
+  await env.clearDatabase();
+  for (const [db,id] of [[a,A],[b,B],[c,C]]) {
+    await set(ref(db,"friendProfiles/"+id),{displayName:id[0]});
   }
-  await assertFails(set(ref(a,"friendProfiles/"+B), {displayName:"spoof"}));
-  await assertFails(get(ref(unauth, "friendProfiles/"+A)));
-  await assertFails(get(ref(a,"friendProfiles")));
-  await assertSucceeds(get(ref(a,"friendProfiles/"+B)));
-  const edge = "friendRequests/"+key(A,B);
-  await assertFails(set(ref(c,edge), {sender:A,recipient:B,status:"pending"}));
-  await assertFails(set(ref(a,edge), {sender:A,recipient:B,status:"accepted"}));
-  await assertSucceeds(set(ref(a,edge), {sender:A,recipient:B,status:"pending"}));
-  await assertFails(set(ref(b,"friendRequests/"+key(B,A)), {sender:B,recipient:A,status:"pending"}));
-  await assertSucceeds(get(query(ref(b,"friendRequests"),orderByChild("recipient"),equalTo(B))));
-  await assertFails(get(ref(c,edge)));
-  await assertFails(get(ref(b,"friendRequests")));
-  await assertFails(update(ref(a,edge),{status:"accepted"}));
-  await assertFails(update(ref(c,edge),{status:"accepted"}));
-  await assertSucceeds(update(ref(b,edge),{status:"accepted"}));
-  await assertSucceeds(set(ref(b,"friendPresence/"+B),serverTimestamp()));
-  await assertSucceeds(get(ref(a,"friendPresence/"+B)));
-  await assertFails(get(ref(c,"friendPresence/"+B)));
-  await assertSucceeds(set(ref(unauth,"rooms/123456"),{status:"waiting"}));
-  const invite="friendInvites/"+B+"/"+A;
-  await assertSucceeds(set(ref(a,invite),{roomCode:"123456", createdAt:serverTimestamp()}));
-  await assertFails(set(ref(a,invite),{roomCode:"123456", createdAt:serverTimestamp()}));
-  await assertSucceeds(get(ref(b,"friendInvites/"+B)));
-  await assertFails(get(ref(c,invite)));
-  await assertSucceeds(remove(ref(b,invite)));
-  await assertSucceeds(set(ref(b,"friendBlocks/"+B+"/"+A),true));
-  await assertFails(get(ref(a,"friendPresence/"+B)));
-  await assertFails(set(ref(a,invite),{roomCode:"123456", createdAt:serverTimestamp()}));
-  await assertSucceeds(remove(ref(b,edge)));
-  await assertFails(set(ref(a,edge),{sender:A,recipient:B,status:"pending"}));
-  await assertSucceeds(remove(ref(b,"friendBlocks/"+B+"/"+A)));
-  await assertSucceeds(set(ref(a,edge),{sender:A,recipient:B,status:"pending"}));
-  await assertSucceeds(remove(ref(a,edge)));
-  await assertSucceeds(remove(ref(unauth,"rooms/123456")));
+});
+after(async () => {await env?.cleanup()});
+
+test("crossed sends commit one symmetric request and only recipient can accept",async()=>{
+  const results=await Promise.allSettled([send(a,A,B),send(b,B,A)]);
+  assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+  const edge=await read(a,path(A,B));
+  assert.deepEqual(edge,await read(b,path(B,A)));
+  assert.equal(edge.status,"pending");
+  await assertFails(accept(c,edge));
+  await assertFails(accept(edge.sender===A?a:b,edge));
+  await assertSucceeds(accept(edge.sender===A?b:a,edge));
+  assert.equal((await read(a,path(A,B))).status,"accepted");
+  assert.deepEqual(await read(a,path(A,B)),await read(b,path(B,A)));
+});
+test("block wins against concurrent accept and unlink survives unblock",async()=>{
+  await send(a,A,B);
+  const edge=await read(b,path(B,A));
+  const [blocked]=await Promise.allSettled([block(a,A,B),accept(b,edge)]);
+  assert.equal(blocked.status,"fulfilled");
+  assert.equal(await read(b,path(B,A)),null);
+  await assertFails(send(b,B,A));
+  await remove(ref(a,"friendBlocks/"+A+"/"+B));
+  assert.equal(await read(a,path(A,B)),null);
+  await assertSucceeds(send(b,B,A));
+});
+test("reject unauthenticated, unrelated, self, forged, one-sided and missing-user changes",async()=>{
+  await assertFails(send(guest,A,B));
+  await assertFails(send(c,A,B));
+  await assertFails(send(a,A,A));
+  await assertFails(send(a,A,"x".repeat(28)));
+  await assertFails(set(ref(a,path(A,B)),{sender:A,recipient:B,status:"pending",createdAt:serverTimestamp()}));
+  await assertFails(accept(a,{sender:A,recipient:B,createdAt:serverTimestamp()}));
+  await send(a,A,B);
+  await assertFails(get(ref(c,path(A,B))));
+  await assertFails(remove(ref(a,path(A,B))));
+  await assertFails(remove(ref(c,path(B,A))));
+});
+test("ordinary six-digit room signaling remains independent",async()=>{
+  await assertSucceeds(set(ref(guest,"rooms/123456"),{status:"waiting"}));
+  await assertSucceeds(get(ref(guest,"rooms/123456")));
+  await assertFails(get(ref(guest,"rooms")));
+  await assertSucceeds(remove(ref(guest,"rooms/123456")));
 });

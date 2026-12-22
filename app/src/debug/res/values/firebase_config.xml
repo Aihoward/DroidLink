@@ -1,0 +1,8 @@
+<resources>
+    <string name="google_app_id" translatable="false">1:1234567890:android:0123456789abcdef</string>
+    <string name="gcm_defaultSenderId" translatable="false">1234567890</string>
+    <string name="project_id" translatable="false">demo-droidlink</string>
+    <string name="google_api_key" translatable="false">demo-droidlink-local-only</string>
+    <string name="google_storage_bucket" translatable="false">demo-droidlink.invalid</string>
+    <string name="firebase_database_url" translatable="false">https://demo-droidlink-default-rtdb.firebaseio.com</string>
+</resources>

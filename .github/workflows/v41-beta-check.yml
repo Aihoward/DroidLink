@@ -48,6 +48,6 @@ jobs:
         with:
           node-version: '22'
       - name: Install test dependencies
-        run: npm install --prefix tools/friend-rules-tests
+        run: npm ci --prefix tools/friend-rules-tests
       - name: Test isolated social database rules
-        run: npx --yes firebase-tools emulators:exec --only database --project demo-droidlink "npm test --prefix tools/friend-rules-tests"
+        run: npx --yes firebase-tools@16.0.1 emulators:exec --only database,auth --project demo-droidlink "npm test --prefix tools/friend-rules-tests"
