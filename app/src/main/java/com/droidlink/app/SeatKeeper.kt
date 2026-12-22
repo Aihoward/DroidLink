@@ -7,6 +7,7 @@ import kotlinx.coroutines.*
 /**
  * Sits this player back down in the same seat after a dropped signaling connection.
  * The SDK reports the loss while it is still offline, so restoring has to be retried.
+ * Start it only after the server has confirmed the claim.
  */
 internal class SeatKeeper(
     private val scope: CoroutineScope,
@@ -15,7 +16,9 @@ internal class SeatKeeper(
 ) {
     var closed = false
         private set
-    private var held = false
+    // True from the start: the connection can drop before the first event arrives.
+    private var held = true
+    private var lostWhileRestoring = false
     private var attached = false
     private var job: Job? = null
     private val listener = object : ValueEventListener {
@@ -38,9 +41,14 @@ internal class SeatKeeper(
     }
 
     private fun lost() {
-        if (!held || closed || job?.isActive == true) return
+        held = false
+        lostWhileRestoring = true
+        if (closed || job?.isActive == true) return
         job = scope.launch {
             repeat(ATTEMPTS) {
+                // The server may show the seat as still ours, for example after a stale first event.
+                if (held) return@launch
+                lostWhileRestoring = false
                 try {
                     // Offline answers come from a local cache and cannot show whether the room still exists.
                     awaitConnection()
@@ -48,7 +56,8 @@ internal class SeatKeeper(
                     if (closed) return@launch
                     Log.w("DroidLink", "CLAIM_RESTORED: attempt=${it + 1}")
                     start()
-                    return@launch
+                    // Another drop during the attempt leaves the seat empty again. Go round once more.
+                    if (!lostWhileRestoring) return@launch
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     Log.w("DroidLink", "CLAIM_RESTORE_RETRY: attempt=${it + 1} reason=${e.message}")

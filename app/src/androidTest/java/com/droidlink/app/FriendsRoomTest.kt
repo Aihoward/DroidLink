@@ -54,9 +54,10 @@ class FriendsRoomTest {
                 val joiner = UUID.randomUUID().toString()
                 manager.claimRemoteSlot(code,joiner,metadata,{joined.complete(it)},{joined.completeExceptionally(Exception(it))})
                 val seat = withTimeout(8_000) { joined.await() }
-                manager.keepClaim(code,seat,metadata)
                 eventually("claim visible") { watch.seen.lastOrNull() == joiner }
-                repeat(2) { round ->
+                // The first round drops the connection before the keeper has received any event.
+                manager.keepClaim(code,seat,metadata)
+                repeat(6) { round ->
                     watch.seen.clear()
                     DroidLinkFirebase.database.goOffline()
                     eventually("claim dropped $round") { null in watch.seen }
