@@ -132,7 +132,8 @@ const hasAccess = [
   user,at(meta,"host")+".isString()",linked("auth.uid",owner),
   val(invited,"roomCode")+" === $code", val(invited,"instance")+" === "+val(meta,"instance"),
   val(meta,"createdAt")+" > now - 7200000", val(room,"live")+" > now - 150000",
-  "("+val(invited,"joined")+" === true ? "+val(invited,"recoverAt")+" > now - 45000 : ("+val(invited,"createdAt")+" > now - 120000 && "+prefs("auth.uid")+"))"
+  // Comparing a missing value is an error that denies the whole rule, including later alternatives.
+  "("+val(invited,"joined")+" === true ? ("+at(invited,"recoverAt")+".exists() && "+val(invited,"recoverAt")+" > now - 45000) : ("+val(invited,"createdAt")+" > now - 120000 && "+prefs("auth.uid")+"))"
 ].join(" && ");
 // A seat pointer can only be written together with a real claim, and leaving deletes it. After a
 // dropped connection the claim is gone but the pointer remains, so that player may sit down again.
