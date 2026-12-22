@@ -54,6 +54,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -585,8 +586,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable private fun MainShell() = Column(Modifier.fillMaxSize().background(Color(0xA8050705)).windowInsetsPadding(WindowInsets.safeDrawing).padding(20.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    @Composable private fun MainShell() = BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xA8050705)).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        // Sideways, the keyboard leaves too little height for the menu bars and the text box being typed in.
+        val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        MainShellContent(typingInShortSpace = keyboardOpen && maxHeight < 300.dp)
+    }
+
+    @Composable private fun MainShellContent(typingInShortSpace: Boolean) = Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = if (typingInShortSpace) 2.dp else 20.dp)) {
+        if (!typingInShortSpace) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             ProfileSummary { mainPage = "profile" }
             Spacer(Modifier.weight(1f))
             val view = LocalView.current
@@ -602,7 +609,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-        if (mainPage == "home" && friendState.alert.isNotEmpty()) {
+        if (!typingInShortSpace && mainPage == "home" && friendState.alert.isNotEmpty()) {
             NeonTextButton(friendState.alert, compact = true) { mainPage = "friends" }
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -615,7 +622,7 @@ class MainActivity : ComponentActivity() {
                 else -> MainMenuActions()
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        if (!typingInShortSpace) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             NavButton("HOME", mainPage == "home") { mainPage = "home" }
             if (BuildConfig.FRIENDS_ENABLED) NavButton(if (friendState.alert.isNotEmpty()) "FRIENDS •" else "FRIENDS", mainPage == "friends") { mainPage = "friends" }
             NavButton("STATS", mainPage == "stats") { mainPage = "stats" }
