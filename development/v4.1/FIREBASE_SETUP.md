@@ -1,7 +1,18 @@
 # Live Firebase setup for Friends
 
+**Done on 22 December 2026 with the owner's approval.** Steps 1 to 6 are complete, step 7 is still open.
+
+- Plan: Spark. Billing was not touched.
+- Previous live rules: `live-rules-backup-2026-12-22.json` in this folder. To roll back, publish that file.
+- Anonymous and Email/Password sign-in are on. **Keep anonymous auto clean-up off:** it deletes accounts after
+  30 days, and with them unlinked Friend IDs.
+- Published rules: `database.rules.json` from commit `75e42a2`, SHA-256 `5b9d1aba8251db0d...`.
+- Checked live: a temporary room was created, joined, signaled and deleted without sign-in, as 4.0 does.
+  Signed-out access to friend data was denied. No test accounts were created.
+
+The original steps follow.
+
 Project `droidlink-4142e`. **Every step changes production and needs the owner's approval.**
-Until this is done, Friends shows that it is unavailable and room codes keep working.
 
 1. Confirm the project is still on the Spark plan. Do not add billing.
 2. Realtime Database, Rules: copy the current rules to a safe file. This is the rollback.

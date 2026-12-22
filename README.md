@@ -36,7 +36,7 @@ DroidLink updates retain the 4.0 Stable package and signing identity, so they in
 
 ## Download
 
-DroidLink 4.1 is in development. Friends is included. It becomes available once the live Firebase project is set up; debug builds use local emulators. See the [roadmap](DROIDLINK_4.1_ROADMAP.md), [local setup](tools/friend-rules-tests/README.md) and [test report](DROIDLINK_4.1_TEST_REPORT.md). The published Stable download remains unchanged.
+DroidLink 4.1 is in development. Friends is included. Debug builds use local emulators. See the [roadmap](DROIDLINK_4.1_ROADMAP.md), [local setup](tools/friend-rules-tests/README.md) and [test report](DROIDLINK_4.1_TEST_REPORT.md). The published Stable download remains unchanged.
 
 Download the [latest published stable release](https://github.com/Aihoward/DroidLink/releases/latest) on both devices. Install updates over DroidLink 4.0 Stable without uninstalling or clearing its data. Legacy 3.7 and Ghost packages are historical separate apps; new updates target the existing stable app only.
 

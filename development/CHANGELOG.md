@@ -26,6 +26,7 @@ Later the same day, after the owner confirmed Friends for 4.1:
 - CI requests `platforms;android-37.0`, so checks use the real API 37 SDK. A new job runs the Friends and room
   tests on an Android 14 emulator.
 - Last code commit: `9473add`.
+- Live Firebase set up with owner approval: sign-in enabled and Friends rules published.
 
 ## 22 December 2026: Codex, `a4abba7` to `5ffadcc`
 

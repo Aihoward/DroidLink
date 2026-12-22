@@ -2,8 +2,8 @@
 
 ## Blocks release
 
-1. **Live Firebase is not set up for Friends.** Codex got `CONFIGURATION_NOT_FOUND` for anonymous sign-in.
-   The live rules have not been read. See `development/v4.1/FIREBASE_SETUP.md`.
+1. **Friends has not been used on live Firebase yet.** Sign-in and rules were set up on 22 December 2026. The full
+   flow has only run against local emulators.
 2. **No two-device test yet.** Video, audio, controllers and freeze recovery are unproven on hardware.
 3. **Signing key not confirmed.** Expected certificate SHA-256:
    `f1bf8d9b8fe6aec751e98d0f49dc697d12acb5edd464e56d9a1b47d95818f94a`.

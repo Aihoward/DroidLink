@@ -14,7 +14,9 @@ The Android tests cut the real connection and check that a guest seat returns af
 a private room survives its host dropping, and a player who leaves on purpose does not reappear.
 They use placeholder signaling: **no video, audio or controller data was sent.**
 
-**Not run:** a signed or packaged release APK, any physical device, live Firebase, latency measurement.
+**Not run:** a signed or packaged release APK, any physical device, Friends on live Firebase, latency measurement.
+
+Live room codes were checked after the new rules were published on 22 December 2026. See `development/v4.1/FIREBASE_SETUP.md`.
 
 ## Reported by Codex at `2f51b84`
 
