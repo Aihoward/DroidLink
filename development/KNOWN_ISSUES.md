@@ -28,5 +28,8 @@ Look for `STALE_TURN_RESULT_IGNORED`, `DUPLICATE_PEER_DISCARDED`, `CLAIM_LOST_PE
    at most once per minute of playback.
 7. The Friends screen test sometimes stalled because the app never came to rest. It has not happened since `6cbd91a`
    (more than 60 runs), but the exact trigger was not isolated. If it returns, `run-android.sh` prints what was busy.
-8. GitHub issue #15, "Gamepad remote: unavailable": the host needs access to `/dev/uinput`, which most Android
+8. A friend gets a game invitation only while DroidLink is open on its menu. Background alerts need a paid server.
+9. Name search finds only players who have opened a build with version code 49 or newer.
+10. A relay route or a truly slow connection still adds delay that the app cannot remove.
+11. GitHub issue #15, "Gamepad remote: unavailable": the host needs access to `/dev/uinput`, which most Android
    devices only allow with root or privileged setup. The app reports this correctly. It is a platform limit.

@@ -11,7 +11,8 @@ All social IDs are Firebase Auth UIDs matching `[A-Za-z0-9_-]{20,128}`. Server t
 | `friendProfiles/{uid}` | `displayName`, `revision`, optional `handle` | Owner writes. Name length 1–24. Changes increment revision. A connected peer or the holder of a permitted exact lookup can read. |
 | `friendHandles/{handle}` | UID | Lowercase letter followed by 2–19 lowercase letters, digits or underscores. First claim wins. Both sides of reservation must match. |
 | `friendPrefs/{uid}/{setting}` | Boolean | Owner only. Settings cover `requests`, `invites`, `visible`, `quiet`, `requestAlerts`, `inviteAlerts` and `acceptAlerts`. Missing keys default on except quiet. |
-| `friendSearch/{uid}` | `term, at` | One current exact ID or @handle. A different lookup takes a new ticket. Six-second cooldown, 15-second read window. |
+| `friendSearch/{uid}` | `term, at` | One current exact ID, @handle, or `~` plus the lower-case start of a name. A different lookup takes a new ticket. Six-second cooldown, 15-second read window. |
+| `friendDirectory/{uid}` | `name, key`, optional `handle` | Name search. The owner writes it, it must match their profile, and it is refused while friend requests or name search are off. Reads need a matching `friendSearch` ticket, return at most 10 entries that start with the ticket text, and cannot list everything. |
 | `friendSends/{uid}` | `peer, at, since, count` | One request per minute and 20 in an anchored 24-hour window. The owner cannot reset by deleting the ticket or canceling a request. |
 | `friendLinks/{uid}/{peer}` | `sender, recipient, status, createdAt, updatedAt` | Two mirrors of the same pending or accepted relationship. The authenticated recipient accepts. Query by key with at most 26 records or by indexed `updatedAt` for the 25 latest. |
 | `friendRemovals/{uid}` | `peer, status, createdAt, at` | Guards against a stale cancel, decline or removal deleting a successor. |
@@ -27,7 +28,7 @@ Send creates both rows and the sender counter in one `updateChildren`. Accept up
 | `rooms/{code}` | Existing guest grant for a known six-digit key. The generator issues 100000–999999. The database root listing is closed. This tree has no protected data. |
 | `friendRooms/{code}/meta` | Create-only host UID, random `instance`, `createdAt`, `appVersion` and `protocolVersion`. Codes have a leading zero. Any signed-in user may delete a room over two hours old that has no live host. |
 | `friendRooms/{code}/live` | Host heartbeat every 60 seconds, cleared when the host disconnects. New admission requires freshness within 150 seconds and room age under two hours. |
-| `friendInvites/{recipient}/{sender}` | `roomCode, instance, createdAt` plus optional `joined` and recovery markers. Inbox reads the newest 25 by indexed `createdAt`. Sender and recipient may close the row. |
+| `friendInvites/{recipient}/{sender}` | `roomCode, instance, createdAt` (private codes start with 0, ordinary room codes do not) plus optional `joined` and recovery markers. Inbox reads the newest 25 by indexed `createdAt`. Sender and recipient may close the row. |
 | `friendInviteRate/{sender}` | One `peer, at` ticket per successful send. Minimum six seconds per sender. |
 | `friendSeats/{uid}` | Private `code, slot, joinerId`. Points to one current protected claim. A stale pointer without its original claim may be replaced. |
 | `friendRooms/{code}/claims/{slot}` | `uid, joinerId, claimedAt, inviteAt, displayName, appVersion, protocolVersion`. Only slots 2, 3 and 4. Host and eligible invitees can inspect occupancy. |

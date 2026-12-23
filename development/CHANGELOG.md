@@ -6,6 +6,20 @@
 - Owner confirmed hardware testing has not started and requested RC1 stay unchanged. Updated the status, test results, roadmap and tester handoff; no new build or release, production change, or local test run.
 - Next: preserve the existing installation, collect 4.0 baseline when available and run the numbered RC1 hardware cases. Keep all unrun gates open.
 
+## 23 December 2026: owner feedback on RC1
+
+The owner tested RC1 with a friend. Friends worked. Game invites could not be found, searching a name found nothing,
+and delay depended on the host's Wi-Fi.
+
+- INVITE on every free lobby seat, in private and ordinary rooms, and INVITE TO PLAY in the friends list. RC1 had an
+  invite button, but only after turning on a switch called "Friends by invitation".
+- Players are found by the start of their name (`friendDirectory`). New setting: "Let players find me by name".
+- `ButtonLossProbe`: a lost button press is resent sooner. `HostLinkGuard`: the host sends less as soon as its
+  connection starts to queue. `WifiSessionLock`: Wi-Fi does not sleep during a session.
+- Dark mode changes and connected controllers no longer restart the activity, which ended the session.
+- Database rules changed. They only add access. **They must be published before the new build is useful.**
+- Version code 49.
+
 ## 22 December 2026: Claude takeover
 
 Recovered 10 unpushed Codex commits and one uncommitted change set. Nothing was discarded.

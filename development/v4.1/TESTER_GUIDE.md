@@ -39,6 +39,21 @@ If 4.0 is installed and a second device is available, record a short baseline fi
 | 14 | Host blocks the joiner after the game. | Stop new requests and invitations. Unblock when done. |
 | 15 | Move through every Friends tab with a controller. | Always show the page of the highlighted tab |
 
+## Part 3: new in test version 2
+
+Both devices must show **4.1 (49)** on the About page.
+
+| # | Do this | It should |
+| --- | --- | --- |
+| 16 | In Friends, Add, type the first letters of the other player's name. | List that player with their Friend ID |
+| 17 | Host turns on Private lobby, starts hosting and taps INVITE on a free seat. The friend stays on the DroidLink menu. | Show the friend as INVITED, then in the seat after they accept |
+| 18 | Do the same with Private lobby off. | Let the friend join from the invite, without typing the code |
+| 19 | In the friends list, tap INVITE TO PLAY. | Open a private lobby and send the invite by itself |
+| 20 | Play for five minutes with the host far from the router. Compare with test version 1 if you can. | Keep up with your presses. A simpler picture for a while is expected |
+| 21 | Connect or disconnect a controller during a game. | Keep the game running |
+
+After test 20, open STATS on the joiner and the host and send a screenshot of each.
+
 **Do not sign out of Friends** unless you have linked an email. An unlinked Friend ID cannot be recovered.
 
 ## Report back
@@ -48,7 +63,7 @@ For each number: PASS, FAIL, or NOT RUN. A failure or not-run is not a pass. For
 Copy this report back to the development session:
 
 ```text
-Build: v4.1-rc1 (4.1 / 48)
+Build: v4.1-rc2 (4.1 / 49)
 Date/time and time zone:
 Host device / Android / network:
 Joiner device / Android / network:
@@ -72,6 +87,12 @@ RC1: first frame / RTT / FPS / input feel:
 13 Private room reconnect:
 14 Block/unblock:
 15 Controller tab navigation:
+16 Find by name:
+17 Invite, private lobby:
+18 Invite, room with a code:
+19 Invite from friends list:
+20 Weak host Wi-Fi:
+21 Controller connected in game:
 Failures / recovery durations / redacted evidence:
 ```
 

@@ -13,6 +13,24 @@ The remote branch checkpoint `4e2f655` is five commits ahead of `32a4f69`; the i
 
 These are existing hosted results reviewed in this session, not new local runs. No actual video, audio, input or live social tests were performed in this session. The owner confirmed real-device testing has not started. RC1 remains unchanged. Do not infer hardware success from CI. Use [TESTER_GUIDE.md](v4.1/TESTER_GUIDE.md) to return results and leave all unrun items open.
 
+## Latency lab, 23 December 2026
+
+`tools/latency-lab.sh`: two real WebRTC peers on an Android 14 emulator, simulated Wi-Fi, one clock. It uses software
+video and synthetic pictures, so it measures sending and queueing. **It is not a measurement between real devices.**
+
+| Case | Before | After |
+| --- | --- | --- |
+| Button presses over 100 ms, 5% packet loss | 127 of 1,440 | 11 of 1,440 |
+| Swinging host Wi-Fi (12 and 2 Mbit/s): slowest 5% of frames, 3 rounds | 2.4 to 2.5 s | 0.6 to 0.9 s |
+| Weak host upload (2.5 Mbit/s): slowest 5% of frames, 3 rounds | 143 to 181 ms | 94 to 136 ms |
+| Good connection | about 41 ms | about 41 ms |
+
+- The price is less picture data while the connection is bad: about 1.5 to 2 instead of 3 to 3.3 Mbit/s when it swings.
+- One earlier button run with the change had a 3-second stall. It did not return in eight further rounds and its cause is
+  unknown. The lab now records machine pauses and slow presses.
+- Faster packet pacing was tried and dropped, because it made no difference.
+- The Wi-Fi session lock cannot be measured on an emulator.
+
 ## GitHub CI at `32a4f69`, 22 December 2026
 
 | Check | Result |

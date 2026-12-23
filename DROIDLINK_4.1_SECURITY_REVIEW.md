@@ -41,3 +41,13 @@ The 10,000-user case exceeds both simultaneous connections and monthly downloads
 2. Test abrupt host death, old disconnect callbacks, abusive churn, visibility changes, simultaneous devices, abandoned rooms and alert limits. Measure reduced access after blocking using clean clients.
 3. Protect existing sessions when admission is suspended. Disable new enrollment and private starts, let active sessions drain, invalidate pending invitations and retain restrictive access to private records. Rehearse restoring the compatible client and original reviewed rules.
 4. Use the [physical checklist](DROIDLINK_4.1_MANUAL_TEST_CHECKLIST.md) before a beta. No paid fallback or production rule deployment was authorized.
+
+## Name search and open-room invitations, 23 December 2026
+
+- Names are not unique. Results also show the @handle or Friend ID. A request still needs the other player's consent.
+- A name can be found by any signed-in player who types its first two letters. Players can turn this off, and turning
+  off friend requests has the same effect. One search every six seconds and ten results limit copying.
+- A blocked player can still see the blocker's name in results. They cannot send a request, an invitation or read the
+  profile. Closing this fully would need a trusted server.
+- An invitation to an ordinary room proves that the room exists, not who hosts it. Only accepted friends can send one,
+  and it carries nothing but a code that the friend could also send by chat.
