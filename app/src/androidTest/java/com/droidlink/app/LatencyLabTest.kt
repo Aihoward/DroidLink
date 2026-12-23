@@ -139,6 +139,15 @@ class LatencyLabTest {
             limit(ceiling)
             link.connect(); limit(ceiling)
             link.host.setBitrate(150_000, 3_500_000, ceiling)
+            // The script now sends everything addressed to the joiner through the weak link.
+            val ports = CountDownLatch(1)
+            link.host.getStats { report ->
+                val pair = report.statsMap.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId")?.let { report.statsMap[it.toString()] }
+                val remote = pair?.members?.get("remoteCandidateId")?.let { report.statsMap[it.toString()] }
+                Log.i("LatencyLab", "LAB_PORT ${remote?.members?.get("port")} ${remote?.members?.get("address") ?: remote?.members?.get("ip")}")
+                ports.countDown()
+            }
+            assertTrue(ports.await(5, TimeUnit.SECONDS)); SystemClock.sleep(5_000)
             val guard = HostLinkGuard()
             val rtts = CopyOnWriteArrayList<Double>(); val rates = CopyOnWriteArrayList<Double>(); val caps = CopyOnWriteArrayList<String>()
             val handler = Handler(worker.looper)
