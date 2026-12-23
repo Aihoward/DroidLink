@@ -5,43 +5,55 @@ import org.junit.Test
 
 class HostLinkGuardTest {
     private val ceiling = 8_000_000
+    private var clock = 0L
 
-    /** Feeds one sample a second and returns the time of each change. */
-    private fun HostLinkGuard.feed(fromSecond: Int, rtts: List<Double>, sent: Long = 4_000_000) =
-        rtts.mapIndexedNotNull { i, rtt -> (fromSecond + i).takeIf { observe(it * 1_000L, rtt, sent, ceiling) } }
+    /** Feeds one sample every half second and returns how many changed the ceiling. */
+    private fun HostLinkGuard.feed(seconds: Double, sent: Long = 4_000_000, rtt: (Int) -> Double): Int =
+        (0 until (seconds * 2).toInt()).count { clock += HostLinkGuard.SAMPLE_MS; observe(clock, rtt(it), sent, ceiling) }
 
     @Test fun aSteadyLongDistanceConnectionIsLeftAlone() {
         val guard = HostLinkGuard()
-        assertTrue(guard.feed(0, List(60) { if (it % 2 == 0) 180.0 else 205.0 }).isEmpty())
+        assertEquals(0, guard.feed(60.0) { if (it % 2 == 0) 180.0 else 225.0 })
         assertNull(guard.capBps)
     }
-    @Test fun oneSpikeIsIgnored() {
+    @Test fun aShortBumpIsIgnored() {
         val guard = HostLinkGuard()
-        assertTrue(guard.feed(0, List(20) { if (it == 10) 300.0 else 25.0 }).isEmpty())
+        assertEquals(0, guard.feed(20.0) { if (it in 10..11) 90.0 else 25.0 })
     }
-    @Test fun aGrowingQueueCutsBelowWhatWasSentWithinTwoSamples() {
+    @Test fun aSlowlyGrowingQueueCutsBelowWhatWasSent() {
         val guard = HostLinkGuard()
-        assertEquals(listOf(11), guard.feed(0, List(10) { 25.0 } + listOf(120.0, 160.0)))
+        guard.feed(5.0) { 25.0 }
+        assertEquals(1, guard.feed(1.5) { 70.0 })
         assertEquals(3_000_000, guard.capBps)
+    }
+    @Test fun aSuddenLargeQueueCutsAtOnce() {
+        val guard = HostLinkGuard()
+        guard.feed(5.0) { 25.0 }
+        assertEquals(1, guard.feed(0.5, sent = 7_000_000) { 200.0 })
+        assertEquals(3_500_000, guard.capBps)
     }
     @Test fun cutsStopAtTheFloor() {
         val guard = HostLinkGuard()
-        guard.feed(0, List(5) { 25.0 } + List(60) { 400.0 }, sent = 1_300_000)
+        guard.feed(5.0) { 25.0 }
+        guard.feed(6.0, sent = 1_600_000) { 400.0 - it }
         assertEquals(HostLinkGuard.FLOOR_BPS, guard.capBps)
     }
-    @Test fun qualityReturnsSlowlyAndTheExtraLimitEndsAtFullQuality() {
+    @Test fun qualityReturnsSlowlyAndTheLimitEndsAtFullQuality() {
         val guard = HostLinkGuard()
-        guard.feed(0, List(5) { 25.0 } + List(4) { 200.0 })
+        guard.feed(5.0) { 25.0 }; guard.feed(1.0) { 200.0 }
         val low = guard.capBps!!
-        guard.feed(9, List(6) { 26.0 })
+        assertEquals(0, guard.feed(4.5) { 26.0 })
+        guard.feed(1.5) { 26.0 }
         assertTrue(guard.capBps!! > low && guard.capBps!! < low * 1.2)
-        guard.feed(15, List(80) { 26.0 })
+        guard.feed(60.0) { 26.0 }
         assertNull(guard.capBps)
     }
-    @Test fun aLastingRouteChangeBecomesTheNewNormal() {
+    @Test fun delayThatSendingLessCannotFixGivesQualityBackAndStopsTrying() {
         val guard = HostLinkGuard()
-        guard.feed(0, List(5) { 25.0 } + List(240) { 140.0 })
+        guard.feed(5.0) { 25.0 }
+        guard.feed(12.0) { 140.0 }
         assertNull(guard.capBps)
+        assertEquals(0, guard.feed(45.0) { 140.0 })
     }
     @Test fun missingMeasurementsChangeNothing() {
         val guard = HostLinkGuard()

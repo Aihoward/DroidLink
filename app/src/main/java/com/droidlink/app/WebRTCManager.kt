@@ -71,6 +71,9 @@ class WebRtcManager(private val context: Context) {
     private var configuredVideoMaxBitrateBps = 0
     private var videoAdaptationReason = "Full quality"
     private var degradationPreferenceName = "Unavailable"
+    private val linkGuard = HostLinkGuard()
+    private var linkBytes = 0L
+    private var linkBytesAtMs = 0L
     private var lastPacketsLost = 0L
     private var lastVideoPackets = 0L
     private var lastFramesDropped = 0L
@@ -434,6 +437,58 @@ class WebRtcManager(private val context: Context) {
             }
         }
         handler.postDelayed({ collect() }, 1_000L)
+        startLinkGuard(handler, current)
+    }
+
+    /** Host side only: watches for a growing queue twice a second, far sooner than the five-second report. */
+    private fun startLinkGuard(handler: Handler, current: PeerConnection) {
+        linkGuard.reset(); linkBytes = 0L; linkBytesAtMs = 0L
+        fun live() = statsHandler === handler && peer === current && !closed
+        fun next() { if (live()) handler.postDelayed({ checkLink(handler, current, ::live, ::next) }, HostLinkGuard.SAMPLE_MS) }
+        next()
+    }
+
+    private fun checkLink(handler: Handler, current: PeerConnection, live: () -> Boolean, next: () -> Unit) {
+        if (!live()) return
+        if (videoSender == null || current.connectionState() != PeerConnection.PeerConnectionState.CONNECTED) return next()
+        var answered = false
+        // A report that never arrives must not end the watch.
+        val timeout = Runnable { if (!answered) { answered = true; next() } }
+        handler.postDelayed(timeout, 3_000L)
+        try {
+            current.getStats { report -> handler.post {
+                if (answered || !live()) return@post
+                answered = true
+                handler.removeCallbacks(timeout)
+                try {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val sample = HostLinkSample.from(report)
+                    val sent = if (linkBytesAtMs == 0L) null else VideoStatsPolicy.bitrateBps(sample.bytesSent, linkBytes, now - linkBytesAtMs)
+                    linkBytes = sample.bytesSent; linkBytesAtMs = now
+                    if (linkGuard.observe(now, sample.rttMs, sent, configuredVideoMaxBitrateBps)) applyLinkCeiling(sample.rttMs, sent)
+                } catch (error: Exception) { Log.w(TAG, "HOST_LINK_GUARD_FAILED", error) }
+                next()
+            } }
+        } catch (error: Exception) {
+            Log.w(TAG, "HOST_LINK_GUARD_STATS_FAILED", error)
+            handler.removeCallbacks(timeout)
+            if (!answered) { answered = true; next() }
+        }
+    }
+
+    private fun linkCeiling(bps: Int) = minOf(bps, linkGuard.capBps ?: bps)
+
+    private fun applyLinkCeiling(rttMs: Double?, sentBps: Long?) {
+        val sender = videoSender ?: return
+        val parameters = sender.parameters
+        val ceiling = linkCeiling(configuredVideoMaxBitrateBps)
+        parameters.encodings.forEach { it.maxBitrateBps = ceiling }
+        val applied = sender.setParameters(parameters)
+        if (applied) {
+            videoAdaptationReason = if (linkGuard.capBps == null) "Host connection recovered" else "Host connection is congested"
+            updateDiagnostics { copy(targetVideoBitrateBps = ceiling.toLong(), videoAdaptationReason = this@WebRtcManager.videoAdaptationReason) }
+        }
+        Log.w(TAG, "HOST_LINK_GUARD: ceiling=$ceiling applied=$applied queueMs=${format(linkGuard.queueMs)} rttMs=${format(rttMs)} sentBps=$sentBps level=$adaptationLevel")
     }
 
     private fun logStats(report: RTCStatsReport) {
@@ -1129,7 +1184,7 @@ class WebRtcManager(private val context: Context) {
         // Capture is shared by every player. Adapt the individual sender, never
         // resize the shared capture source when only one remote network is weak.
         parameters.encodings.forEach {
-            it.maxBitrateBps = target.maxBitrateBps
+            it.maxBitrateBps = linkCeiling(target.maxBitrateBps)
             it.maxFramerate = target.maxFps
             it.scaleResolutionDownBy = target.scaleResolutionDownBy
         }

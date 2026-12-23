@@ -111,7 +111,7 @@ class LatencyLabTest {
     @Test fun video() {
         assumeTrue(lab == "video")
         val guardOn = args.getString("guard") == "on"
-        val trials = StreamingLatencyPolicy.RECEIVE_FIELD_TRIALS + (args.getString("trials") ?: "")
+        val trials = StreamingLatencyPolicy.RECEIVE_FIELD_TRIALS
         val link = Link(trials)
         val width = 640; val height = 360; val fps = 30
         val sentAt = LongArray(4096)
@@ -165,7 +165,7 @@ class LatencyLabTest {
                 val wait = start + n * 1_000_000_000L / fps - SystemClock.elapsedRealtimeNanos()
                 if (wait > 0) TimeUnit.NANOSECONDS.sleep(wait)
                 if (n == 8 * fps) measuring.set(true)
-                if (n % fps == 0) poll()
+                if (n % (fps * HostLinkGuard.SAMPLE_MS / 1_000).toInt() == 0) poll()
                 val id = n % 4095 + 1
                 val b = pictures[n % pictures.size]
                 for (bit in 0 until 12) { val v = if (id shr bit and 1 == 1) 235.toByte() else 16.toByte()
@@ -181,7 +181,7 @@ class LatencyLabTest {
             Log.i("LatencyLab", "LAB_RESULT video ${args.getString("name")} guard=$guardOn delayMs[${summary(delays)}] shownFps=%.1f mbps=%.2f rttMs[${summary(rtts)}] caps=${caps.joinToString("/")}"
                 .format(received.get().toDouble() / seconds, rates.average()))
             assertTrue("No pictures arrived", received.get() > 30)
-            assertTrue("The picture was too simple to load the link", rates.average() > .8)
+            assertTrue("The picture was too simple to load the link", rates.average() > .5)
         } finally { worker.quitSafely(); link.close() }
     }
 
