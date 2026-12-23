@@ -1314,7 +1314,14 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun PlayerSlot(slot: String, name: String, status: String, active: Boolean, onInvite: (() -> Unit)? = null) = Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().background(panelBlack, RoundedCornerShape(10.dp)).border(1.dp, if (active) neonGreen.copy(alpha = .45f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(slot, color = mutedText, fontSize = 10.sp, letterSpacing = 1.sp); if (name.isNotBlank()) Text(name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
-        if (onInvite != null) NeonTextButton("INVITE", compact = true, onClick = onInvite)
+        if (onInvite != null) {
+            val view = LocalView.current
+            Button(
+                onClick = { uiFeedback(view); onInvite() }, shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = neonGreen, contentColor = Color.Black)
+            ) { Text("INVITE", fontWeight = FontWeight.Black, fontSize = 12.sp) }
+        }
         else Text(status, color = if (active) neonGreen else mutedText, fontSize = 11.sp, textAlign = TextAlign.End)
     }
 
