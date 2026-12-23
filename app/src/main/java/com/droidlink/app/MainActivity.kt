@@ -118,6 +118,9 @@ class MainActivity : ComponentActivity() {
     } }
     private var friendsOnly by mutableStateOf(false)
     private var friendInvitePicker by mutableStateOf(false)
+    private var inviteQueue by mutableStateOf(emptyList<String>())
+    private var hostRoomReady by mutableStateOf(false)
+    private var lastInviteSentMs = -FriendPolicy.INVITE_GAP_MS
     private lateinit var networkMonitor: NetworkStateMonitor
     private var controllerBackend: ControllerBackend = TransportOnlyBackend()
 
@@ -492,7 +495,9 @@ class MainActivity : ComponentActivity() {
                 if (BuildConfig.FRIENDS_ENABLED) {
                     val idle = mode == "menu" && !sessionActive && !sessionStarting && !introVisible && !onboardingVisible
                     val activity = FriendPolicy.sessionStatus(mode, sessionActive, hostRoomCode.isNotEmpty(), sessionStarting, idle)
-                    val showList = (idle && mainPage == "friends") || friendInvitePicker
+                    val inLobby = mode == "host" && !sessionActive
+                    val showList = (idle && mainPage == "friends") || friendInvitePicker || inLobby || inviteQueue.isNotEmpty()
+                    InviteSender()
                     LaunchedEffect(idle, showList, activity) {
                         friendsRepository.surface(idle, showList, activity)
                     }
@@ -637,13 +642,14 @@ class MainActivity : ComponentActivity() {
                 (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                     .setPrimaryClip(ClipData.newPlainText("DroidLink Friend ID", friendState.id))
             },
+            onPlay = ::hostWithFriend,
             onInvite = { invite ->
                 if (mode == "menu" && !sessionStarting && !sessionActive) {
                     val generation = sessionGeneration
                     friendsRepository.acceptInvite(invite) { code ->
                         if (mode == "menu" && !sessionStarting && !sessionActive && generation == sessionGeneration) {
                             mode = "client"
-                            startJoin(code, invite = invite)
+                            startJoin(code, invite = invite.takeIf { FriendPolicy.protectedCode(code) })
                         }
                     }
                 }
@@ -651,16 +657,16 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable private fun FriendInviteDialog() {
-
         AlertDialog(onDismissRequest = { friendInvitePicker = false }, title = { Text("Invite friends") },
             text = {
                 Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (friendState.id.isEmpty()) {
-                        Text(if (friendState.loading) "Connecting friends…" else "Friends are unavailable. Reconnect before inviting anyone.")
-                        if (!friendState.loading) Text("Connect from the Friends tab before hosting.")
+                        Text(if (friendState.loading) "Connecting friends…" else "Connect Friends to invite people you know.")
+                        if (!friendState.loading) TextButton(onClick = { friendsRepository.start(localDisplayName) }) { Text("CONNECT FRIENDS") }
                     } else {
                         val accepted = friendState.entries.filter { it.relationship.status == "accepted" }
-                        if (accepted.isEmpty()) Text("Add friends from the Friends tab first.")
+                        if (accepted.isEmpty()) Text("No friends to show yet. Add friends from the Friends tab first.")
+                        else Text("A friend needs DroidLink open on its menu to get your invite.", fontSize = 12.sp)
                         accepted.forEach { entry ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -668,10 +674,12 @@ class MainActivity : ComponentActivity() {
                                     Text(entry.label, fontSize = 12.sp)
                                 }
                                 val peer = entry.relationship.other(friendState.id)
-                                if (peer in friendState.sent) {
-                                    TextButton(onClick = { friendsRepository.cancelInvite(peer) }) { Text("Cancel") }
-                                } else TextButton(enabled = entry.available && !friendState.loading && hostClaimedSlots.size < 3,
-                                    onClick = { friendsRepository.invite(peer,hostRoomCode) }) { Text("Invite") }
+                                when (peer) {
+                                    in friendState.sent -> TextButton(onClick = { friendsRepository.cancelInvite(peer) }) { Text("Cancel") }
+                                    in inviteQueue -> TextButton(onClick = { inviteQueue = inviteQueue - peer }) { Text("Sending…") }
+                                    else -> TextButton(enabled = entry.available && hostClaimedSlots.size < RemotePlayerSlots.MAX_REMOTE_PLAYERS,
+                                        onClick = { inviteToRoom(peer) }) { Text("Invite") }
+                                }
                             }
                         }
                     }
@@ -683,6 +691,40 @@ class MainActivity : ComponentActivity() {
                 }
             },
             confirmButton = { TextButton(onClick = { friendInvitePicker = false }) { Text("Close") } })
+    }
+
+    /** Starts hosting first when there is no room yet. The queue sends the invitation as soon as the room is ready. */
+    private fun inviteToRoom(peer: String) {
+        inviteQueue = (inviteQueue + peer).distinct()
+        if (hostRoomCode.isEmpty() && !sessionStarting) startHost()
+    }
+
+    private fun hostWithFriend(peer: String) {
+        if (mode != "menu" || sessionStarting || sessionActive) return
+        friendsOnly = true
+        mode = "host"
+        inviteToRoom(peer)
+    }
+
+    /** Sends queued invitations one at a time, because the server accepts one every six seconds. */
+    @Composable private fun InviteSender() {
+        LaunchedEffect(mode) { if (mode != "host") inviteQueue = emptyList() }
+        LaunchedEffect(inviteQueue, hostRoomReady, friendState.entries, friendState.loading, friendState.connected) {
+            val peer = inviteQueue.firstOrNull() ?: return@LaunchedEffect
+            if (!hostRoomReady || friendState.loading || !friendState.connected) return@LaunchedEffect
+            val entry = friendState.entries.firstOrNull { it.relationship.other(friendState.id) == peer } ?: return@LaunchedEffect
+            if (!entry.available) {
+                // Availability arrives a moment after the friends list.
+                delay(5_000L)
+                inviteQueue = inviteQueue - peer
+                android.widget.Toast.makeText(this@MainActivity, "${entry.displayName} is not available right now", android.widget.Toast.LENGTH_LONG).show()
+                return@LaunchedEffect
+            }
+            delay((lastInviteSentMs + FriendPolicy.INVITE_GAP_MS - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            lastInviteSentMs = android.os.SystemClock.elapsedRealtime()
+            inviteQueue = inviteQueue - peer
+            friendsRepository.invite(peer, hostRoomCode)
+        }
     }
 
     @Composable private fun ProfileSummary(onClick: () -> Unit) {
@@ -800,12 +842,12 @@ class MainActivity : ComponentActivity() {
     @Composable private fun HostScreen(onStart: () -> Unit, onBack: () -> Unit) = ScreenFrame("DROID LINK HOST", onBack) {
         StatusCard {
             if (BuildConfig.FRIENDS_ENABLED && friendState.id.isNotEmpty() && !sessionStarting && hostRoomCode.isEmpty()) {
-                SettingSwitch("Friends by invitation",friendsOnly) { friendsOnly = it }
-                Text(if (friendsOnly) "Only invited friends may join." else "Anyone with the code can join.",color = mutedText,fontSize = 12.sp)
+                SettingSwitch("Private lobby",friendsOnly) { friendsOnly = it }
+                Text(if (friendsOnly) "Only friends you invite can join. There is no room code." else "Anyone with the room code can join. You can invite friends too.",color = mutedText,fontSize = 12.sp)
             }
             if (FriendPolicy.protectedCode(hostRoomCode)) {
-                Text("INVITATION ONLY", color = neonGreen, fontWeight = FontWeight.Black)
-                NeonTextButton("INVITE FRIENDS", compact = true) { friendInvitePicker = true }
+                Text("PRIVATE LOBBY", color = neonGreen, fontWeight = FontWeight.Black)
+                Text("Only friends you invite can join.", color = mutedText, fontSize = 12.sp)
             } else if (!friendsOnly) {
                 Text("ROOM CODE", color = mutedText, fontSize = 12.sp, letterSpacing = 2.sp)
                 Text(hostRoomCode.ifEmpty { "— — — — — —" }, color = neonGreen, fontWeight = FontWeight.Black, fontSize = 38.sp, letterSpacing = 6.sp)
@@ -815,9 +857,20 @@ class MainActivity : ComponentActivity() {
         }
         NeonButton(if (sessionStarting) "STARTING…" else "START HOST", enabled = !sessionStarting, onClick = onStart)
         PlayerSlot("PLAYER 1", localDisplayName, "HOST • READY", true)
-        PlayerSlot("PLAYER 2", hostDisplayNames[RemotePlayerSlots.PLAYER_2] ?: "Player 2", hostSlotStatus(RemotePlayerSlots.PLAYER_2), RemotePlayerSlots.PLAYER_2 in hostConnectedSlots)
-        PlayerSlot("PLAYER 3", hostDisplayNames[RemotePlayerSlots.PLAYER_3] ?: "Player 3", hostSlotStatus(RemotePlayerSlots.PLAYER_3), RemotePlayerSlots.PLAYER_3 in hostConnectedSlots)
-        PlayerSlot("PLAYER 4", hostDisplayNames[RemotePlayerSlots.PLAYER_4] ?: "Player 4", hostSlotStatus(RemotePlayerSlots.PLAYER_4), RemotePlayerSlots.PLAYER_4 in hostConnectedSlots)
+        // Friends who were invited but have not joined yet are shown in the free seats, in order.
+        val names = friendState.entries.associate { it.relationship.other(friendState.id) to it.displayName }
+        val invited = (friendState.sent.keys + inviteQueue).distinct().mapNotNull(names::get).filter { it !in hostDisplayNames.values }
+        val free = RemotePlayerSlots.activeRemoteSlots.filter { it !in hostClaimedSlots && it !in hostConnectedSlots }
+        RemotePlayerSlots.activeRemoteSlots.forEach { slot ->
+            val guest = free.indexOf(slot).takeIf { it >= 0 }?.let(invited::getOrNull)
+            when {
+                slot !in free -> PlayerSlot("PLAYER $slot", hostDisplayNames[slot] ?: "Player $slot", hostSlotStatus(slot), slot in hostConnectedSlots)
+                guest != null -> PlayerSlot("PLAYER $slot", guest, "INVITED", false)
+                BuildConfig.FRIENDS_ENABLED -> PlayerSlot("PLAYER $slot", "Open", "WAITING", false) { friendInvitePicker = true }
+                else -> PlayerSlot("PLAYER $slot", "Player $slot", hostSlotStatus(slot), false)
+            }
+        }
+        if (friendState.status.isNotBlank()) Text(friendState.status, color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
         Text(captureStatus, color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
         Text(friendlyAudioStatus(), color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
         if (isFailureStatus(hostStatus)) ErrorActions("CONNECTION FAILED", friendlyStatus(hostStatus), onRetry = onStart, onBack = onBack)
@@ -983,7 +1036,7 @@ class MainActivity : ComponentActivity() {
                 CompactSessionButton("AUDIO") { sessionMenuOpen = false; sessionGameAudioOpen = true }
                 CompactSessionButton("SETTINGS") { sessionMenuOpen = false; sessionSettingsOpen = true }
             }
-            if (mode == "host" && FriendPolicy.protectedCode(hostRoomCode)) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
+            if (BuildConfig.FRIENDS_ENABLED && mode == "host" && hostClaimedSlots.size < RemotePlayerSlots.MAX_REMOTE_PLAYERS) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
             if (mode == "client") SessionActionButton("RECOVER VIDEO", filled = false) { recoverJoin("Manual video recovery", automatic = false) }
             SessionActionButton("DISCONNECT", destructive = true) { disconnectSession() }
         }
@@ -1252,9 +1305,10 @@ class MainActivity : ComponentActivity() {
 
     @Composable private fun StatusCard(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().background(panelBlack, RoundedCornerShape(14.dp)).border(1.dp, Color(0xFF244324), RoundedCornerShape(14.dp)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
 
-    @Composable private fun PlayerSlot(slot: String, name: String, status: String, active: Boolean) = Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().background(panelBlack, RoundedCornerShape(10.dp)).border(1.dp, if (active) neonGreen.copy(alpha = .45f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+    @Composable private fun PlayerSlot(slot: String, name: String, status: String, active: Boolean, onInvite: (() -> Unit)? = null) = Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().background(panelBlack, RoundedCornerShape(10.dp)).border(1.dp, if (active) neonGreen.copy(alpha = .45f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text(slot, color = mutedText, fontSize = 10.sp, letterSpacing = 1.sp); if (name.isNotBlank()) Text(name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp) }
-        Text(status, color = if (active) neonGreen else mutedText, fontSize = 11.sp, textAlign = TextAlign.End)
+        if (onInvite != null) NeonTextButton("INVITE", compact = true, onClick = onInvite)
+        else Text(status, color = if (active) neonGreen else mutedText, fontSize = 11.sp, textAlign = TextAlign.End)
     }
 
     @Composable private fun StatSection(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxWidth().background(panelBlack, RoundedCornerShape(12.dp)).border(1.dp, Color(0xFF244324), RoundedCornerShape(12.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) { Text(title, color = neonGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 2.sp); content() }
@@ -1576,6 +1630,7 @@ class MainActivity : ComponentActivity() {
             firebase.saveOffer(code, slot, offer, {
                 if (!isCurrentHostPeer(slot, rtc, code, generation)) return@saveOffer
                 hostStatus = if (hostConnectedSlots.isEmpty()) "Waiting for players" else hostStatus
+                hostRoomReady = true
                 firebase.listenForAnswer(code, slot, hostSlotOwner(slot, generation), { answer ->
                     if (!isCurrentHostPeer(slot, rtc, code, generation)) return@listenForAnswer staleSessionCallback("P$slot answer", generation)
                     rtc.setRemoteAnswer(answer, { Log.d(TAG, "P$slot answer applied; connecting") }, { hostStatus = "Player $slot answer error: $it" })
@@ -2523,6 +2578,7 @@ class MainActivity : ComponentActivity() {
         videoRecovery.reset()
         rejoinBudget.peerReplaced()
         friendInvitePicker = false
+        hostRoomReady = false
         lastMeaningfulInputMs = 0L
         lastJoinOffer = null
         firstRemoteFrameRendered = false

@@ -45,6 +45,14 @@ class FriendPolicyTest {
         }
     }
 
+    @Test fun namesAreSearchableInAnyCaseAndIdsStayExact() {
+        assertEquals("cam pelz", FriendPolicy.nameTerm("  Cam   PELZ "))
+        assertEquals("ca", FriendPolicy.nameTerm("Ca"))
+        listOf("", "c", "@cam", self, "x".repeat(25)).forEach { assertNull(FriendPolicy.nameTerm(it)) }
+        assertTrue(FriendPolicy.searchable("Cam") && FriendPolicy.searchable("@cam") && FriendPolicy.searchable(self))
+        assertFalse(FriendPolicy.searchable("c") || FriendPolicy.searchable("@c"))
+    }
+
     @Test fun staleAndDisconnectedDevicesCannotAdvertiseAvailability() {
         val now = 500_000L
         val devices = listOf("online" to now,"playing" to now - 300L,"hosting" to 1L)

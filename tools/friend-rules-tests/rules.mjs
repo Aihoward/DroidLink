@@ -70,7 +70,22 @@ export const rules = {
     '.read':user+' && '+grant("('@' + $name)")+' && data.exists() && '+canFind('data.val()'),
     '.write':user+' && !data.exists() && newData.val() === auth.uid && '+handle('$name')+' && '+val(at(after(2),'friendProfiles','auth.uid'),'handle')+' === $name'
   }},
-  friendSearch:ticket('term',{'.validate':"newData.isString() && ("+valid("newData.val()")+" || newData.val().matches(/^@[a-z][a-z0-9_]{2,19}$/))"},6000),
+  friendSearch:ticket('term',{'.validate':"newData.isString() && ("+valid("newData.val()")+" || newData.val().matches(/^@[a-z][a-z0-9_]{2,19}$/) || (newData.val().matches(/^~.{2,24}$/) && newData.val() === newData.val().toLowerCase()))"},6000),
+  // Search by name. Players list themselves, and turning off friend requests or name search removes the entry.
+  // A read must match the caller's own fresh search ticket, so the list cannot be browsed or copied quickly.
+  friendDirectory:{
+    '.indexOn':['key'],
+    '.read':user+" && query.orderByChild === 'key' && query.limitToFirst != null && query.limitToFirst <= 10 && query.startAt != null && query.endAt === query.startAt + '\uf8ff' && "+grant("('~' + query.startAt)"),
+    $uid:{
+      '.read':self,
+      '.write':self+" && (!newData.exists() || ("+profile('$uid')+" && "+allowed('$uid','requests')+" && "+allowed('$uid','search')+"))",
+      '.validate':"newData.hasChildren(['key','name'])",
+      name:{'.validate':"newData.val() === "+val(at(post,'friendProfiles','$uid'),'displayName')},
+      key:{'.validate':"newData.isString() && newData.val() === newData.parent().child('name').val().toLowerCase()"},
+      handle:{'.validate':"newData.isString() && newData.val() === "+val(at(post,'friendProfiles','$uid'),'handle')},
+      ...other
+    }
+  },
   friendSends:{$uid:{
     '.read':self,
     '.write':self+" && newData.exists() && "+profile('$uid')+" && (!data.exists() || data.child('at').val() <= now - 60000)",
@@ -84,7 +99,7 @@ export const rules = {
     status:{'.validate':"newData.val() === 'pending' || newData.val() === 'accepted'"},...other
   }},
   friendPrefs:{$uid:{'.read':self,'.write':self,'.validate':'newData.hasChildren()',
-    $setting:{'.validate':"$setting.matches(/^(visible|requests|invites|quiet|requestAlerts|acceptAlerts|inviteAlerts)$/) && newData.isBoolean()"}
+    $setting:{'.validate':"$setting.matches(/^(visible|requests|search|invites|quiet|requestAlerts|acceptAlerts|inviteAlerts)$/) && newData.isBoolean()"}
   }},
   friendLinks:{$uid:{
     '.indexOn':['updatedAt'],
@@ -222,6 +237,17 @@ const canSend = [
   "(!root.child('friendInviteRate').child(auth.uid).exists() || root.child('friendInviteRate').child(auth.uid).child('at').val() <= now - 6000)",
   "("+[2,3,4].map(s=>"("+inviteRoom+".child('slots/"+s+"/offer').exists() && !"+inviteRoom+".child('claims/"+s+"').exists())").join(" || ")+")"
 ].join(" && ");
+// Ordinary rooms have no owner on record, so this only proves that the room exists. The recipient is always an
+// accepted friend, and joining still uses the normal room-code checks.
+const canSendOpen = [
+  'auth.uid === $sender', val('newData','roomCode')+".matches(/^[1-9][0-9]{5}$/)", '$sender !== $recipient',
+  linked('$sender','$recipient'),prefs('$recipient'),
+  at('root','rooms',val('newData','roomCode'))+'.exists()', val('newData','createdAt')+" === now",
+  "!newData.child('joined').exists()", "!newData.child('recoverAt').exists()", "!newData.child('recoverToken').exists()",
+  "(!data.exists() || data.child('roomCode').val() !== newData.child('roomCode').val() || data.child('createdAt').val() <= now - 120000)",
+  val(rate,'at')+" === now",val(rate,'peer')+" === $recipient",
+  "(!root.child('friendInviteRate').child(auth.uid).exists() || root.child('friendInviteRate').child(auth.uid).child('at').val() <= now - 6000)"
+].join(" && ");
 const identity = ['roomCode','instance','createdAt'].map(k=>val('newData',k)+' === '+val('data',k));
 const priorSeat = at("root","friendSeats","$recipient");
 const priorClaim = seatClaim("root",priorSeat);
@@ -247,9 +273,9 @@ rules.friendInvites = {$recipient:{
   '.read':"auth != null && auth.uid === $recipient && query.orderByChild === 'createdAt' && query.limitToLast != null && query.limitToLast <= 25",
   $sender:{
     '.read':"auth != null && (auth.uid === $sender || auth.uid === $recipient)",
-    '.write':"auth != null && (( !newData.exists() && (auth.uid === $sender || auth.uid === $recipient)) || ("+canSend+") || ("+markJoined+") || ("+permitRecovery+"))",
+    '.write':"auth != null && (( !newData.exists() && (auth.uid === $sender || auth.uid === $recipient)) || ("+canSend+") || ("+canSendOpen+") || ("+markJoined+") || ("+permitRecovery+"))",
     '.validate':"newData.hasChildren(['roomCode','instance','createdAt'])",
-    roomCode:codeField,instance:identifier,createdAt:{'.validate':'newData.isNumber()'},joined:{'.validate':'newData.val() === true'},recoverAt:stamp,recoverToken:identifier,...other
+    roomCode:{'.validate':"newData.val().matches(/^[0-9]{6}$/)"},instance:identifier,createdAt:{'.validate':'newData.isNumber()'},joined:{'.validate':'newData.val() === true'},recoverAt:stamp,recoverToken:identifier,...other
   }
 }};
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href)

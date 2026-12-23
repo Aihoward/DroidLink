@@ -122,12 +122,16 @@ class FriendsRepository(
             updateAlerts()
         }
         observe("self", profile) {
+            storedName = it.child("displayName").value as? String ?: ""
             revision = it.child("revision").asLong()
             publish(state.copy(profileName = ProfilePolicy.normalizeDisplayName(it.child("displayName").value as? String),
                 handle = it.child("handle").value as? String ?: ""))
+            syncDirectory()
         }
         observe("prefs", root.child("friendPrefs/$id")) {
             publish(state.copy(preferences = it.children.associate { p -> p.key!! to (p.value == true) }))
+            preferencesLoaded = true
+            syncDirectory()
             syncPresence()
             updateAlerts()
         }
@@ -221,24 +225,63 @@ class FriendsRepository(
         "Preference saved."
     }
 
-    fun clearSearch() = publish(state.copy(result = null))
+    private var storedName = ""
+    private var preferencesLoaded = false
+    private var listed: Map<String, String>? = null
+
+    /**
+     * Keeps this player's entry in the name search current. Best effort: Friends works without it, and an
+     * older database without the list simply refuses the write.
+     */
+    private fun syncDirectory() {
+        if (closed || me.isEmpty() || !preferencesLoaded || storedName.isEmpty()) return
+        val visible = state.enabled("requests") && state.enabled("search")
+        val entry = if (!visible) emptyMap() else mapOf("name" to storedName, "key" to FriendPolicy.nameKey(storedName)) +
+            (if (state.handle.isEmpty()) emptyMap() else mapOf("handle" to state.handle))
+        if (entry == listed) return
+        listed = entry
+        root.child("friendDirectory/$me").setValue(entry.ifEmpty { null }).addOnFailureListener {
+            android.util.Log.w("DroidLink", "FRIENDS_DIRECTORY: not updated message=${it.message}")
+        }
+    }
+
+    fun clearSearch() = publish(state.copy(results = emptyList()))
 
     fun search(input: String) {
-        val term = FriendPolicy.lookup(input) ?: return status("Enter an exact Friend ID or @handle.")
+        FriendPolicy.nameTerm(input)?.let { return searchName(it) }
+        val term = FriendPolicy.lookup(input) ?: return status("Enter a name, @handle or Friend ID.")
         clearSearch()
         command("Player unavailable. Check the ID or wait six seconds before searching again.") {
             root.child("friendSearch/$me").setValue(mapOf("at" to ServerValue.TIMESTAMP, "term" to term)).await()
             val id = if (term.startsWith("@")) root.child("friendHandles/"+term.drop(1)).get().await().value as String else term
             if (id == me) return@command "That is your Friend ID."
             check(FriendPolicy.canRequest(me,id))
-            val name = root.child("friendProfiles/$id").get().await().child("displayName").value as String
-            publish(state.copy(result = FriendResult(id, ProfilePolicy.normalizeDisplayName(name))))
+            val profile = root.child("friendProfiles/$id").get().await()
+            val name = profile.child("displayName").value as String
+            publish(state.copy(results = listOf(FriendResult(id, ProfilePolicy.normalizeDisplayName(name),
+                profile.child("handle").value as? String ?: ""))))
             ""
         }
     }
 
+    private fun searchName(key: String) {
+        clearSearch()
+        command("Name search is unavailable. Wait six seconds and try again, or use their Friend ID.") {
+            root.child("friendSearch/$me").setValue(mapOf("at" to ServerValue.TIMESTAMP, "term" to "~$key")).await()
+            val found = root.child("friendDirectory").orderByChild("key").startAt(key).endAt(key + "\uf8ff")
+                .limitToFirst(FriendPolicy.MAX_NAME_RESULTS).get().await().children.mapNotNull { entry ->
+                    val id = entry.key?.takeIf { FriendPolicy.canRequest(me,it) && it !in state.blocked } ?: return@mapNotNull null
+                    val name = entry.child("name").value as? String ?: return@mapNotNull null
+                    FriendResult(id, ProfilePolicy.normalizeDisplayName(name), entry.child("handle").value as? String ?: "")
+                }
+            publish(state.copy(results = found))
+            if (found.isEmpty()) "No player found with that name. They need this version of DroidLink and a connected Friends account. Their Friend ID always works."
+            else ""
+        }
+    }
+
     fun addFriend(other: String) {
-        if (!FriendPolicy.canRequest(me,other) || state.result?.id != other) return
+        if (!FriendPolicy.canRequest(me,other) || state.results.none { it.id == other }) return
         if (edges.any { it.other(me) == other }) return status("Already a friend or request.")
         command("Request unavailable. Check for an incoming request or wait a minute and retry.") {
             val quota = root.child("friendSends/$me").get().await()
@@ -446,7 +489,7 @@ class FriendsRepository(
         sessions.clear()
         names.clear()
         expiry?.cancel()
-        publish(state.copy(entries = emptyList(),blocked = emptySet(),result = null))
+        publish(state.copy(entries = emptyList(),blocked = emptySet(),results = emptyList()))
     }
 
     private fun clear() {
@@ -458,6 +501,7 @@ class FriendsRepository(
         resetInbox()
         pages.clear(); blockPages.clear()
         revision = 0; offset = 0
+        storedName = ""; preferencesLoaded = false; listed = null
     }
 
     fun close() {
@@ -471,12 +515,14 @@ class FriendsRepository(
     private var summary = emptyList<FriendRelationship>()
     private val reviewed = mutableSetOf<String>()
     private val pendingRooms = mutableMapOf<String,Boolean>()
+    private val inviteNames = mutableMapOf<String,String>()
 
     private fun resetInbox() {
         pending = emptyList()
         inviteTimer?.cancel()
         summary = emptyList()
         pendingRooms.clear()
+        inviteNames.clear()
         reviewed.clear()
     }
 
@@ -506,15 +552,23 @@ class FriendsRepository(
                 val code = item.child("roomCode").value as? String ?: return@mapNotNull null
                 val instance = item.child("instance").value as? String ?: return@mapNotNull null
                 val at = item.child("createdAt").asLong()
-                if (item.child("joined").value == true || !FriendPolicy.protectedCode(code) ||
+                if (item.child("joined").value == true || !SessionSecurityPolicy.validRoomCode(code) ||
                     !FriendPolicy.fresh(at,now(),FriendPolicy.INVITE_TTL_MS)) return@mapNotNull null
-                FriendInvite(sender,code,at,instance,names[sender] ?: "Friend")
+                FriendInvite(sender,code,at,instance,names[sender] ?: inviteNames[sender] ?: "Friend")
             }
             val instances = pending.map { it.instance }.toSet()
             subscriptions.keys.filter { it.startsWith("room/") && it.substringAfter('/') !in instances }.forEach(::detach)
             pendingRooms.keys.retainAll(instances)
             pending.forEach { invite ->
-                observe("room/"+invite.instance,root.child("friendRooms/"+invite.roomCode+"/meta"),{
+                nameInviter(invite.sender)
+                if (!FriendPolicy.protectedCode(invite.roomCode)) {
+                    observe("room/"+invite.instance,root.child("rooms/"+invite.roomCode+"/status"),{
+                        pendingRooms.remove(invite.instance); updateAlerts()
+                    }) { status ->
+                        pendingRooms[invite.instance] = status.exists()
+                        updateAlerts()
+                    }
+                } else observe("room/"+invite.instance,root.child("friendRooms/"+invite.roomCode+"/meta"),{
                     pendingRooms.remove(invite.instance); updateAlerts()
                 }) { meta ->
                     pendingRooms[invite.instance] = meta.child("instance").value == invite.instance &&
@@ -527,6 +581,17 @@ class FriendsRepository(
         updateAlerts()
     }
 
+    /** The friends list is not loaded on the home page, so the inviter's name is read on its own. */
+    private fun nameInviter(sender: String) {
+        if (sender in inviteNames) return
+        inviteNames[sender] = names[sender] ?: "Friend"
+        root.child("friendProfiles/$sender/displayName").get().addOnSuccessListener {
+            if (closed || sender !in inviteNames) return@addOnSuccessListener
+            inviteNames[sender] = ProfilePolicy.normalizeDisplayName(it.value as? String)
+            updateAlerts()
+        }
+    }
+
     private fun updateAlerts() {
         if (closed || me.isEmpty()) return
         val time = now()
@@ -537,10 +602,10 @@ class FriendsRepository(
         pendingRooms.keys.retainAll(current)
         val active = menu && foreground && state.connected
         val invites = if (!active || !state.enabled("invites") || state.enabled("quiet")) emptyList()
-            else pending.filter { pendingRooms[it.instance] == true }.map { it.copy(displayName = names[it.sender] ?: it.displayName) }
+            else pending.filter { pendingRooms[it.instance] == true }.map { it.copy(displayName = names[it.sender] ?: inviteNames[it.sender] ?: it.displayName) }
         val events = mutableMapOf<String,String>()
         if (active && !state.enabled("quiet")) {
-            if (state.enabled("inviteAlerts")) invites.forEach { events["${it.instance}:${it.createdAt}"] = "Game invitation" }
+            if (state.enabled("inviteAlerts")) invites.forEach { events["${it.instance}:${it.createdAt}"] = "${it.displayName} invited you to play" }
             summary.forEach {
                 val key = "${it.key}:${it.createdAt}:${it.status}"
                 if (it.status == "pending" && it.recipient == me && state.enabled("requestAlerts")) events[key] = "Friend request"
@@ -564,14 +629,20 @@ class FriendsRepository(
         if (expiry != null) inviteTimer = scope.launch { delay((expiry-time).coerceAtLeast(1)); updateAlerts() }
     }
 
+    /** Ordinary rooms have no instance of their own. One value per room lets a recipient tell them apart. */
+    private val openRooms = mutableMapOf<String,String>()
+
     fun invite(other: String, code: String) {
-        if (!FriendPolicy.protectedCode(code) || activity != "hosting" ||
+        if (!SessionSecurityPolicy.validRoomCode(code) || activity != "hosting" ||
             state.entries.none { it.relationship.other(me) == other && it.available && it.relationship.status == "accepted" })
-            return status("Choose an available friend in a protected room.")
+            return status("That friend is not available right now.")
         command("Invite unavailable. Check the room and wait six seconds between invitations.") {
-            val meta = root.child("friendRooms/$code/meta").get().await()
-            val instance = meta.child("instance").value as String
-            check(activity == "hosting" && meta.child("host").value == me)
+            val instance = if (FriendPolicy.protectedCode(code)) {
+                val meta = root.child("friendRooms/$code/meta").get().await()
+                check(meta.child("host").value == me)
+                meta.child("instance").value as String
+            } else openRooms.getOrPut(code) { UUID.randomUUID().toString() }
+            check(activity == "hosting")
             val invite = mapOf("roomCode" to code,"createdAt" to ServerValue.TIMESTAMP,"instance" to instance)
             val path = "friendInvites/$other/$me"
             root.updateChildren(mapOf(path to invite,"friendInviteRate/$me" to mapOf("at" to ServerValue.TIMESTAMP,"peer" to other))).await()
@@ -588,7 +659,9 @@ class FriendsRepository(
         if (closed || !menu || !foreground || state.loading || !state.connected || invite !in state.invites ||
             !FriendPolicy.fresh(invite.createdAt, now(), FriendPolicy.INVITE_TTL_MS))
             return status("Invitation unavailable.")
-        // The room manager atomically claims a seat and consumes this exact invitation.
+        // The room manager atomically claims a private seat and consumes this exact invitation.
+        // An ordinary room uses its code, so the invitation is finished here.
+        if (!FriendPolicy.protectedCode(invite.roomCode)) root.child("friendInvites/$me/${invite.sender}").removeValue()
         onJoin(invite.roomCode)
     }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { before, beforeEach, after, test } from "node:test";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { ref, set, get, update, remove, query, orderByChild, limitToLast, orderByKey, limitToFirst, serverTimestamp, onDisconnect, goOffline, goOnline } from "firebase/database";
+import { ref, set, get, update, remove, query, orderByChild, limitToLast, orderByKey, limitToFirst, startAt, endAt, serverTimestamp, onDisconnect, goOffline, goOnline } from "firebase/database";
 
 const A = "a".repeat(28), B = "b".repeat(28), C = "c".repeat(28);
 const path = (uid, other) => `friendLinks/${uid}/${other}`;
@@ -511,4 +511,73 @@ test("only an old private room without a host can be cleared by someone else",as
   await assertFails(remove(ref(guest,base)));
   await assertFails(remove(ref(c,base+"/meta")));
   await assertSucceeds(remove(ref(c,base)));
+});
+
+const list = (db, id, name, extra={}) => set(ref(db,"friendDirectory/"+id),{name,key:name.toLowerCase(),...extra});
+const ticket = (db, id, term) => set(ref(db,"friendSearch/"+id),{term,at:serverTimestamp()});
+const find = (db, prefix, limit=10, end=prefix+"\uf8ff") =>
+  get(query(ref(db,"friendDirectory"),orderByChild("key"),startAt(prefix),endAt(end),limitToFirst(limit)));
+const rename = (db, id, displayName) => update(ref(db,"friendProfiles/"+id),{displayName,revision:2});
+
+test("players are found by the start of their name, in any case",async()=>{
+  await rename(b,B,"Cam Pelz"); await rename(c,C,"CAMERON");
+  await assertSucceeds(list(b,B,"Cam Pelz")); await assertSucceeds(list(c,C,"CAMERON"));
+  await ticket(a,A,"~cam");
+  const found = await assertSucceeds(find(a,"cam"));
+  const names = []; found.forEach(x=>{names.push(x.val().name)});
+  assert.deepEqual(names.sort(),["CAMERON","Cam Pelz"]);
+  // Finding a name is enough to send a request.
+  await assertSucceeds(send(a,A,B));
+});
+test("the name list cannot be browsed, widened or read without a matching search",async()=>{
+  await rename(b,B,"Cam Pelz"); await list(b,B,"Cam Pelz");
+  await assertFails(find(a,"cam"));
+  await assertFails(find(guest,"cam"));
+  await ticket(a,A,"~cam");
+  await assertFails(get(ref(a,"friendDirectory")));
+  await assertFails(get(ref(a,"friendDirectory/"+B)));
+  await assertFails(find(a,"ca"));
+  await assertFails(find(a,"cam",11));
+  await assertFails(find(a,"cam",10,"zzz"));
+  await assertFails(ticket(a,A,"~dan"));
+  await assertFails(ticket(b,B,"~c"));
+  await assertFails(ticket(b,B,"~CAM"));
+});
+test("nobody can list another player, a false name or a false handle",async()=>{
+  await rename(b,B,"Cam Pelz");
+  await assertFails(list(a,B,"Cam Pelz"));
+  await assertFails(list(b,B,"Someone Else"));
+  await assertFails(set(ref(b,"friendDirectory/"+B),{name:"Cam Pelz",key:"admin"}));
+  await assertFails(list(b,B,"Cam Pelz",{handle:"pilot"}));
+  await write(b,{["friendProfiles/"+B+"/handle"]:"pilot","friendHandles/pilot":B});
+  await assertSucceeds(list(b,B,"Cam Pelz",{handle:"pilot"}));
+});
+test("turning off requests or name search keeps a player out of the list",async()=>{
+  for (const key of ["requests","search"]) {
+    await set(ref(b,"friendPrefs/"+B+"/"+key),false);
+    await assertFails(list(b,B,"b"));
+    await assertSucceeds(remove(ref(b,"friendDirectory/"+B)));
+    await set(ref(b,"friendPrefs/"+B+"/"+key),true);
+  }
+  await assertSucceeds(list(b,B,"b"));
+});
+test("a friend can be invited to an ordinary room, a stranger cannot",async()=>{
+  const invite = (db,from,to,roomCode,more={}) => write(db,{
+    ["friendInvites/"+to+"/"+from]:{roomCode,instance:"i".repeat(24),createdAt:serverTimestamp(),...more},
+    ["friendInviteRate/"+from]:{peer:to,at:serverTimestamp()}
+  });
+  await set(ref(guest,"rooms/123456"),{status:"waiting"});
+  await assertFails(invite(a,A,B,"123456"));
+  await send(a,A,B); await accept(b,await read(b,path(B,A)));
+  await assertFails(invite(a,A,B,"654321"));
+  await assertFails(invite(a,A,B,"012345"));
+  await assertFails(invite(a,A,C,"123456"));
+  await assertFails(invite(a,A,B,"123456",{joined:true}));
+  await set(ref(b,"friendPrefs/"+B+"/invites"),false);
+  await assertFails(invite(a,A,B,"123456"));
+  await set(ref(b,"friendPrefs/"+B+"/invites"),true);
+  await assertSucceeds(invite(a,A,B,"123456"));
+  await assertFails(invite(a,A,B,"123456"));
+  await assertFails(get(ref(c,"friendInvites/"+B+"/"+A)));
+  await assertSucceeds(remove(ref(b,"friendInvites/"+B+"/"+A)));
 });

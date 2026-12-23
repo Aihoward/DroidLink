@@ -101,7 +101,7 @@ class FriendsSmokeTest {
         val uid = requireNotNull(FirebaseAuth.getInstance().uid)
         ui.onNodeWithText("Add").performScrollTo().performClick()
         see("FIND PLAYER")
-        ui.onNodeWithText("Friend ID or @handle").performTextInput("@pilot")
+        ui.onNodeWithText("Name, @handle or Friend ID").performTextInput("@pilot")
         ui.onNodeWithText("FIND PLAYER").assertIsEnabled()
         ui.runOnUiThread { ui.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         ui.waitUntil(10_000) { ui.activity.resources.configuration.screenWidthDp > ui.activity.resources.configuration.screenHeightDp }
@@ -125,5 +125,19 @@ class FriendsSmokeTest {
         ui.onNodeWithText("Account").performScrollTo().performClick()
         see(uid)
         assertEquals(uid, FirebaseAuth.getInstance().uid)
+    }
+
+    /** Every free seat offers an invite, before and without a private lobby. */
+    @Test fun hostLobbyOffersInvitesOnFreeSeats() {
+        ui.waitUntil(15_000) { shows("SKIP") || shows("HOST") }
+        if (shows("SKIP")) ui.onNodeWithText("SKIP").performClick()
+        see("HOST")
+        ui.onNodeWithText("HOST").performClick()
+        see("START HOST")
+        assertEquals(3, ui.onAllNodesWithText("INVITE").fetchSemanticsNodes().size)
+        ui.onAllNodesWithText("INVITE")[0].performScrollTo().performClick()
+        see("Invite friends")
+        ui.waitUntil(20_000) { shows("CONNECT FRIENDS") || shows("No friends to show yet. Add friends from the Friends tab first.") }
+        ui.onNodeWithText("Close").performClick()
     }
 }

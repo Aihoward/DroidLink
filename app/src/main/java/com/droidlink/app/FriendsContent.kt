@@ -68,7 +68,7 @@ private fun FriendRowActions(content: @Composable RowScope.() -> Unit) {
 @Composable
 fun FriendsContent(
     state: FriendState, repo: FriendsRepository, localName: String, accent: Color, panel: Color, muted: Color,
-    onHome: () -> Unit, copyId: () -> Unit, onInvite: (FriendInvite) -> Unit
+    onHome: () -> Unit, copyId: () -> Unit, onPlay: (String) -> Unit, onInvite: (FriendInvite) -> Unit
 ) {
     var tab by remember(state.id) { mutableStateOf(if (state.id.isEmpty()) "Account" else state.alertTab) }
     var dialog by remember(state.id) { mutableStateOf<Pair<String, () -> Unit>?>(null) }
@@ -148,6 +148,7 @@ fun FriendsContent(
                 }
                 if (state.id.isNotEmpty()) {
                     items(listOf("visible" to "Show availability", "requests" to "Allow friend requests",
+                        "search" to "Let players find me by name",
                         "invites" to "Allow game invites", "quiet" to "Do Not Disturb",
                         "requestAlerts" to "Request alerts", "acceptAlerts" to "Acceptance alerts", "inviteAlerts" to "Invite alerts")) { (key,label) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -167,11 +168,12 @@ fun FriendsContent(
             } else if (tab == "Add") {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FriendField("Friend ID or @handle",term,accent) { term = it.take(128); repo.clearSearch() }
-                        FriendButton("FIND PLAYER",accent,ready && FriendPolicy.lookup(term) != null) { repo.search(term) }
-                        state.result?.let { result ->
+                        FriendField("Name, @handle or Friend ID",term,accent) { term = it.take(128); repo.clearSearch() }
+                        FriendButton("FIND PLAYER",accent,ready && FriendPolicy.searchable(term)) { repo.search(term) }
+                        state.results.forEach { result ->
                             Text(result.name,color = Color.White,fontWeight = FontWeight.Bold)
-                            Text(result.id,color = muted,fontSize = 12.sp)
+                            // Names are not unique, so show something that is.
+                            Text(if (result.handle.isEmpty()) "ID ${result.id}" else "@${result.handle}  ·  ID ${result.id}",color = muted,fontSize = 12.sp)
                             FriendRowActions {
                                 FriendButton("SEND REQUEST",accent,ready) { repo.addFriend(result.id) }
                                 FriendButton("BLOCK",muted,ready) { dialog = "Block ${result.name}?" to { repo.block(result.id) } }
@@ -226,6 +228,7 @@ fun FriendsContent(
                             }
                         }
                         FriendRowActions {
+                            if (accepted) FriendButton("INVITE TO PLAY",accent,ready && entry.available) { onPlay(peer) }
                             if (accepted) FriendButton("REMOVE",muted,ready) {
                                 dialog = "Remove ${entry.displayName}?" to { repo.remove(edge) }
                             } else if (incoming) {

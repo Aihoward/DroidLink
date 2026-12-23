@@ -187,7 +187,7 @@ class FriendsRoomTest {
                 eventually("two online profiles") { host.connected && guest.connected && !host.loading && !guest.loading }
                 assertNotEquals(host.id,guest.id)
                 b.search(host.id)
-                eventually("exact lookup") { guest.result?.id == host.id && !guest.loading }
+                eventually("exact lookup") { guest.results.singleOrNull()?.id == host.id && !guest.loading }
                 b.addFriend(host.id)
                 eventually("request") { host.entries.any { it.relationship.sender == guest.id } && !guest.loading }
                 a.accept(host.entries.single { it.relationship.sender == guest.id }.relationship)
@@ -267,6 +267,65 @@ class FriendsRoomTest {
                 FirebaseAuth.getInstance().signOut()
                 b.close()
                 auth.signOut()
+                app.delete()
+            }
+        }
+    }
+
+    /** What the owner asked for: type a name, add that player, and invite them to a room with a normal code. */
+    @Test fun findByNameThenInviteToAnOrdinaryRoom() = runBlocking {
+        withContext(Dispatchers.Main) {
+            check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val app = FirebaseApp.initializeApp(context,FirebaseApp.getInstance().options,"named-"+UUID.randomUUID())
+            val auth = FirebaseAuth.getInstance(app).apply { useEmulator("127.0.0.1",9099) }
+            val database = FirebaseDatabase.getInstance(app).apply { useEmulator("127.0.0.1",9000) }
+            FirebaseAuth.getInstance().signOut()
+            val tag = UUID.randomUUID().toString().take(6)
+            var host = FriendState()
+            var guest = FriendState()
+            val a = FriendsRepository { host = it }
+            val b = FriendsRepository({auth},{database}) { guest = it }
+            val manager = FirebaseRoomManager()
+            var code = ""
+            try {
+                a.surface(true,true,"online"); b.surface(true,true,"online")
+                a.start("Cam $tag"); b.start("Visitor $tag")
+                eventually("two profiles") { host.connected && guest.connected && !host.loading && !guest.loading }
+                val listing = database.getReference("friendDirectory/${guest.id}")
+                withTimeout(10_000) { while (!listing.get().await().exists()) delay(100) }
+
+                a.search("  VISITOR ${tag.take(3)}")
+                eventually("found by name") { !host.loading && (host.results.isNotEmpty() || host.status.isNotEmpty()) }
+                assertEquals("Name search: ${host.status}",listOf(guest.id),host.results.map { it.id })
+                assertEquals("Visitor $tag",host.results.single().name)
+                a.addFriend(guest.id)
+                eventually("request") { guest.entries.any { it.relationship.sender == host.id } && !host.loading }
+                b.accept(guest.entries.single { it.relationship.sender == host.id }.relationship)
+                eventually("available friend") { !guest.loading && host.entries.any { it.available } }
+
+                val created = CompletableDeferred<String>()
+                manager.createRoom(MultiplayerParticipantMetadata("4.1",1,"Host"),{created.complete(it)},{created.completeExceptionally(Exception(it))})
+                code = withTimeout(8_000) { created.await() }
+                assertFalse(FriendPolicy.protectedCode(code))
+                a.surface(false,true,"hosting")
+                b.surface(true,false,"online")
+                a.invite(guest.id,code)
+                eventually("invitation sent") { !host.loading }
+                assertTrue("Send failed: ${host.status}",host.sent.isNotEmpty())
+                eventually("invitation with the host's name") { guest.alert.startsWith("Cam $tag invited you to play") }
+                var joinCode = ""
+                b.acceptInvite(guest.invites.single()) { joinCode = it }
+                assertEquals(code,joinCode)
+                eventually("invitation finished") { guest.invites.isEmpty() }
+
+                // Turning the setting off removes the player from name search.
+                b.preference("search",false)
+                withTimeout(10_000) { while (listing.get().await().exists()) delay(100) }
+            } finally {
+                if (code.isNotEmpty()) manager.deleteRoom(code)
+                a.close(); FirebaseAuth.getInstance().signOut()
+                b.close(); auth.signOut()
                 app.delete()
             }
         }

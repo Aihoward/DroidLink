@@ -11,6 +11,9 @@ object FriendPolicy {
     const val INVITE_TTL_MS = 120_000L
     const val DAY_MS = 86_400_000L
     const val MAX_REQUESTS = 20
+    const val MIN_NAME_SEARCH = 2
+    const val MAX_NAME_RESULTS = 10
+    const val INVITE_GAP_MS = 6_200L
     fun protectedCode(code: String) = BuildConfig.FRIENDS_ENABLED && code.startsWith("0") && SessionSecurityPolicy.validRoomCode(code)
     fun validId(id: String) = idPattern.matches(id)
     fun requestKey(sender: String, recipient: String) =
@@ -21,6 +24,17 @@ object FriendPolicy {
         val term = input.trim()
         return if (term.startsWith("@")) handle(term)?.let { "@$it" } else term.takeIf(::validId)
     }
+    /** What a player is listed and searched under. The database rules compute the same value. */
+    fun nameKey(name: String) = name.lowercase(Locale.ROOT)
+
+    /** The start of a display name, or null when [input] is an ID, a @handle or too short. */
+    fun nameTerm(input: String): String? {
+        val term = input.filterNot(Char::isISOControl).trim().replace(Regex("\\s+"), " ")
+        if (term.startsWith("@") || term.length !in MIN_NAME_SEARCH..ProfilePolicy.MAX_DISPLAY_NAME_LENGTH) return null
+        return nameKey(term).takeIf { it.length in MIN_NAME_SEARCH..ProfilePolicy.MAX_DISPLAY_NAME_LENGTH }
+    }
+    fun searchable(input: String) = nameTerm(input) != null || lookup(input) != null
+
     // RTDB's serverTimeOffset is an estimate. Don't discard a server-confirmed event
     // when it arrives just ahead of the clock. The rules use authoritative now.
     fun fresh(timestamp: Long, now: Long, ttl: Long) = timestamp > 0L && timestamp <= now + SessionSecurityPolicy.CLOCK_MARGIN_MS && now - timestamp <= ttl
@@ -59,7 +73,7 @@ data class FriendEntry(val relationship: FriendRelationship, val displayName: St
     }
 }
 data class FriendInvite(val sender: String, val roomCode: String, val createdAt: Long, val instance: String, val displayName: String = "Player")
-data class FriendResult(val id: String, val name: String)
+data class FriendResult(val id: String, val name: String, val handle: String = "")
 data class FriendState(
     val id: String = "",
     val loading: Boolean = false,
@@ -72,7 +86,7 @@ data class FriendState(
     val blocked: Set<String> = emptySet(),
     val profileName: String = "",
     val handle: String = "",
-    val result: FriendResult? = null,
+    val results: List<FriendResult> = emptyList(),
     val linked: Boolean = false,
     val verified: Boolean = false,
     val connected: Boolean = false,
