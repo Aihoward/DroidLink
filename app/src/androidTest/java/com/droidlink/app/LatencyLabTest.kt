@@ -37,6 +37,8 @@ class LatencyLabTest {
         @Volatile var onChannel: (DataChannel) -> Unit = {}
         private val early = List(2) { mutableListOf<IceCandidate>() }
         private var ready = false
+        /** Every port the joiner can receive on. The connection may move between them. */
+        val joinerPorts: MutableSet<String> = java.util.Collections.synchronizedSet(sortedSetOf())
         private val connected = CountDownLatch(2)
 
         init {
@@ -48,6 +50,7 @@ class LatencyLabTest {
             val peers = arrayOfNulls<PeerConnection>(2)
             fun observer(side: Int) = object : PeerConnection.Observer {
                 override fun onIceCandidate(c: IceCandidate) {
+                    if (side == 1 && " udp " in c.sdp) joinerPorts += c.sdp.split(' ')[5]
                     val now = synchronized(early) { if (ready) true else { early[1 - side].add(c); false } }
                     if (now) peers[1 - side]!!.addIceCandidate(c)
                 }
@@ -140,14 +143,8 @@ class LatencyLabTest {
             link.connect(); limit(ceiling)
             link.host.setBitrate(150_000, 3_500_000, ceiling)
             // The script now sends everything addressed to the joiner through the weak link.
-            val ports = CountDownLatch(1)
-            link.host.getStats { report ->
-                val pair = report.statsMap.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId")?.let { report.statsMap[it.toString()] }
-                val remote = pair?.members?.get("remoteCandidateId")?.let { report.statsMap[it.toString()] }
-                Log.i("LatencyLab", "LAB_PORT ${remote?.members?.get("port")} ${remote?.members?.get("address") ?: remote?.members?.get("ip")}")
-                ports.countDown()
-            }
-            assertTrue(ports.await(5, TimeUnit.SECONDS)); SystemClock.sleep(5_000)
+            Log.i("LatencyLab", "LAB_PORT ${link.joinerPorts.joinToString(" ")}")
+            SystemClock.sleep(6_000)
             val guard = HostLinkGuard()
             val rtts = CopyOnWriteArrayList<Double>(); val rates = CopyOnWriteArrayList<Double>(); val caps = CopyOnWriteArrayList<String>()
             val handler = Handler(worker.looper)
@@ -210,7 +207,7 @@ class LatencyLabTest {
                     val now = SystemClock.elapsedRealtimeNanos()
                     val b = ByteArray(m.data.remaining()); m.data.get(b)
                     val t = String(b)
-                    if (t.startsWith("KEY|")) sent[t.substringAfter('|').toInt()]?.let { delays += (now - it) / 1e6 }
+                    if (t.startsWith("KEY|")) sent[t.substringAfter('|').toInt()]?.let { delays += (now - it) / 1e6; if (now - it > 400_000_000L) Log.i("LatencyLab", "SLOW $t ms=${(now - it) / 1_000_000}") }
                 }
             }) }
             // The host creates both channels in the app; the joiner sends on them.
@@ -227,7 +224,11 @@ class LatencyLabTest {
                 { r, d -> handler.postDelayed(r, d) }, handler::removeCallbacks) { _, _ -> send(axes, sticks) }
             val probe = ButtonLossProbe({ r, d -> handler.postDelayed(r, d) }, handler::removeCallbacks) { send(axes, sticks); heartbeat.transmitted() }
             handler.post { heartbeat.ensureStarted(FloatArray(8)) }
-            val random = java.util.Random(11)
+            // Tells a stall of the test machine apart from a stall of the connection.
+            val worstPause = AtomicInteger(); val ticking = java.util.concurrent.atomic.AtomicBoolean(true)
+            val ticker = Thread { var last = SystemClock.elapsedRealtime(); while (ticking.get()) { SystemClock.sleep(10); val t = SystemClock.elapsedRealtime()
+                worstPause.accumulateAndGet((t - last).toInt(), ::maxOf); last = t } }.apply { start() }
+            val random = java.util.Random(args.getString("seed")?.toLong() ?: 11L)
             val presses = seconds * 6
             for (n in 1..presses) {
                 handler.post { sent[n] = SystemClock.elapsedRealtimeNanos(); send(keys, "KEY|$n"); if (probeOn) probe.buttonSent() }
@@ -235,7 +236,8 @@ class LatencyLabTest {
             }
             SystemClock.sleep(3_000)
             handler.post { heartbeat.stop(); probe.stop() }
-            Log.i("LatencyLab", "LAB_RESULT buttons ${args.getString("name")} probe=$probeOn delayMs[${summary(delays)}] over100ms=${delays.count { it > 100 }} lostForever=${presses - delays.size}")
+            ticking.set(false); ticker.join()
+            Log.i("LatencyLab", "LAB_RESULT buttons ${args.getString("name")} probe=$probeOn delayMs[${summary(delays)}] over100ms=${delays.count { it > 100 }} lostForever=${presses - delays.size} machinePauseMs=$worstPause")
             assertEquals("Every press must arrive", presses, delays.size)
         } finally { app.quitSafely(); link.close() }
     }
