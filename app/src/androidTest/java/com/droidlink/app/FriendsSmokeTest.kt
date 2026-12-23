@@ -127,6 +127,16 @@ class FriendsSmokeTest {
         assertEquals(uid, FirebaseAuth.getInstance().uid)
     }
 
+    /** Prints a small picture of the screen to the log, so the layout can be checked from a CI run. */
+    private fun picture(name: String) {
+        ui.waitForIdle()
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        val small = android.graphics.Bitmap.createScaledBitmap(shot, 360, 360 * shot.height / shot.width, true)
+        val bytes = java.io.ByteArrayOutputStream().also { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP).chunked(3_000)
+            .forEachIndexed { i, part -> android.util.Log.i("ScreenPicture", "PIC $name $i $part") }
+    }
+
     /** Every free seat offers an invite, before and without a private lobby. */
     @Test fun hostLobbyOffersInvitesOnFreeSeats() {
         ui.waitUntil(15_000) { shows("SKIP") || shows("HOST") }
@@ -135,9 +145,19 @@ class FriendsSmokeTest {
         ui.onNodeWithText("HOST").performClick()
         see("START HOST")
         assertEquals(3, ui.onAllNodesWithText("INVITE").fetchSemanticsNodes().size)
+        picture("lobby")
         ui.onAllNodesWithText("INVITE")[0].performScrollTo().performClick()
         see("Invite friends")
         ui.waitUntil(20_000) { shows("CONNECT FRIENDS") || shows("No friends to show yet. Add friends from the Friends tab first.") }
         ui.onNodeWithText("Close").performClick()
+        ui.onNodeWithText("‹ BACK").performScrollTo().performClick()
+        see("FRIENDS")
+        ui.onNodeWithText("FRIENDS").performClick()
+        ui.waitUntil(15_000) { shows("CONNECT FRIENDS") || shows("Add") }
+        if (shows("Add")) {
+            ui.onNodeWithText("Add").performScrollTo().performClick()
+            see("FIND PLAYER")
+            picture("add")
+        }
     }
 }

@@ -15,7 +15,7 @@ android {
         applicationId = "com.droidlink.app.stable"
         minSdk = 29
         targetSdk = 37
-        versionCode = 48
+        versionCode = 49
         versionName = "4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -38,6 +38,7 @@ run() {
 
 run 180 "$PKG.SidewaysTypingTest,$PKG.ScreenRestartTest"
 run 600 "$PKG.FriendsRoomTest,$PKG.FriendsSmokeTest"
+[ "${PICTURES:-0}" = 1 ] && adb logcat -d -s ScreenPicture:I | grep -o "PIC .*"
 for i in $(seq 1 "${UI_REPEATS:-0}"); do
   echo "UI repeat $i"
   run 180 "$PKG.FriendsSmokeTest"
