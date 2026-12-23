@@ -155,7 +155,8 @@ class LatencyLabTest {
             // Moving detail that needs a lot of bandwidth, like a fast game. Reused so the emulator keeps up.
             val pictures = List(12) { JavaI420Buffer.allocate(width, height).also { b ->
                 val row = ByteArray(width)
-                for (y in 0 until height) { for (x in 0 until width) row[x] = (64 + noise.nextInt(120)).toByte(); b.dataY.position(y * b.strideY); b.dataY.put(row) }
+                val luma = b.dataY // Each call returns a new view with its own position.
+                for (y in 0 until height) { for (x in 0 until width) row[x] = (64 + noise.nextInt(120)).toByte(); luma.position(y * b.strideY); luma.put(row) }
                 for (c in 0 until b.dataU.capacity()) { b.dataU.put(c, 128.toByte()); b.dataV.put(c, 128.toByte()) }
             } }
             val total = (seconds + 8) * fps
@@ -180,6 +181,7 @@ class LatencyLabTest {
             Log.i("LatencyLab", "LAB_RESULT video ${args.getString("name")} guard=$guardOn delayMs[${summary(delays)}] shownFps=%.1f mbps=%.2f rttMs[${summary(rtts)}] caps=${caps.joinToString("/")}"
                 .format(received.get().toDouble() / seconds, rates.average()))
             assertTrue("No pictures arrived", received.get() > 30)
+            assertTrue("The picture was too simple to load the link", rates.average() > .8)
         } finally { worker.quitSafely(); link.close() }
     }
 

@@ -224,7 +224,14 @@ class MainActivity : ComponentActivity() {
     private val dpadSources = mutableMapOf<Int, DpadSource>()
     private val joinerDpadKeys = mutableSetOf<LogicalControl>()
     private val joinerDpadState = DpadStateMachine()
+    private val wifiSessionLock by lazy { WifiSessionLock(this) }
     private val digitalResync = DigitalResyncState()
+    private val buttonLossProbe = ButtonLossProbe({ r, delay -> mainHandler.postDelayed(r, delay) }, { r -> mainHandler.removeCallbacks(r) }) {
+        if (controlChannelOpen && clientControlActive) {
+            val sticks = if (lastAxes.none { it.isNaN() }) lastAxes.copyOf() else neutralAnalogAxes
+            sendAnalogUpdate(sticks, android.os.SystemClock.uptimeMillis(), heartbeat = true)
+        }
+    }
     private val digitalResyncSender by lazy { DigitalResyncSender(digitalResync, { clientRtc.sendControlMessage(it) }, { ++digitalSequence }, { android.os.SystemClock.elapsedRealtime() }) }
     private val digitalResyncRetry = Runnable { if (digitalResync.pending && controlChannelOpen) resyncDigitalState("send failure retry") }
     private var dpadDuplicateDrops = 0L
@@ -2282,6 +2289,7 @@ class MainActivity : ComponentActivity() {
     private fun sendNeutralReset(reason: String) {
         analogUpdates.reset()
         analogHeartbeat.stop()
+        buttonLossProbe.stop()
         if (activeSessionId == "none") return
         val slot = remoteSlotAssignment?.playerSlot ?: return
         val sentAt = android.os.SystemClock.elapsedRealtime()
@@ -2558,6 +2566,7 @@ class MainActivity : ComponentActivity() {
             mainHandler.removeCallbacks(controllerHealthRunnable)
             Log.d(TAG, "CONTROLLER_DIAGNOSTICS_STOPPED: session inactive")
         }
+        if (active != sessionActive) wifiSessionLock.set(active)
         sessionActive = active
         if (active) revealSessionMenuButton()
         sessionBackCallback.isEnabled = active || sessionMenuOpen || sessionStatsOpen || sessionSettingsOpen || sessionGameAudioOpen
@@ -2675,7 +2684,7 @@ class MainActivity : ComponentActivity() {
         recordControllerPacket()
         digitalResync.key(keyCode, action == "DOWN")
         Log.d(TAG, "JOINER_INPUT_RECEIVED: player=$slot deviceId=${event.deviceId} device=${event.device?.name ?: "unknown"} type=BUTTON key=${KeyEvent.keyCodeToString(keyCode)} action=$action")
-        if (!clientRtc.sendControlMessage(message)) onDigitalSendFailed("KEY")
+        if (clientRtc.sendControlMessage(message)) buttonLossProbe.buttonSent() else onDigitalSendFailed("KEY")
     }
 
     private fun handleDpadKey(keyCode: Int, down: Boolean, event: KeyEvent): Boolean {
@@ -2737,7 +2746,7 @@ class MainActivity : ComponentActivity() {
         val sentAt = android.os.SystemClock.elapsedRealtime()
         val message = "DPAD|$activeSessionId|device-$deviceId|$slot|${++digitalSequence}|$sentAt|$captureMs|${lastControlRoundTripMs ?: 0L}|${next.x}|${next.y}|$source"
         recordControllerPacket()
-        if (!clientRtc.sendControlMessage(message)) onDigitalSendFailed("DPAD")
+        if (clientRtc.sendControlMessage(message)) buttonLossProbe.buttonSent() else onDigitalSendFailed("DPAD")
         Log.d(TAG, "JOINER_INPUT_RECEIVED: player=$slot deviceId=$deviceId type=DPAD state=${next.label} source=$source")
         Log.d(TAG, "DPAD_LOGICAL_STATE: side=joiner state=${next.label} source=$source sequence=$digitalSequence")
         if (next == DpadState()) Log.d(TAG, "DPAD_NEUTRAL_SENT: side=joiner sequence=$digitalSequence")

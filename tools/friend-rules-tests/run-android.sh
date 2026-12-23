@@ -36,7 +36,7 @@ run() {
   fi
 }
 
-run 180 "$PKG.SidewaysTypingTest"
+run 180 "$PKG.SidewaysTypingTest,$PKG.ScreenRestartTest"
 run 600 "$PKG.FriendsRoomTest,$PKG.FriendsSmokeTest"
 for i in $(seq 1 "${UI_REPEATS:-0}"); do
   echo "UI repeat $i"
