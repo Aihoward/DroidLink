@@ -7,7 +7,7 @@ Updated 23 December 2026, after the owner tested RC1.
 | Working branch | `feat/v4.1-takeover`, pushed to GitHub |
 | Last code commit | See the newest `feat`, `fix` or `style` commit. Version 4.1, code 49. |
 | PR #16 | Unchanged, still a draft at `a4abba7`. This branch contains all of it. |
-| Release state | Pre-release `v4.1-rc1` is published for device testing. 4.0 is still Latest. |
+| Release state | Pre-release `v4.1-rc2` (4.1, code 49) published 24 December 2026 by the owner, download verified: SHA-256 `6f72393d5a4379c0e20b6953f90901022070a301b57eeedeb7e75e54e30e3971`. `v4.1-rc1` stays available. 4.0 is still Latest. |
 
 Codex's original checkout is untouched on the owner's Mac: `~/.codex/worktrees/droidlink-41-friends/DroidLink`.
 Do not continue there. This branch replaces it.
@@ -37,7 +37,7 @@ Do not continue there. This branch replaces it.
 ## Next action
 
 1. Done: the current `database.rules.json` (sha256 `d82cd0e2...`) is live. Room codes were checked right after.
-2. Owner builds with `Build DroidLink.command` and publishes `v4.1-rc2` with `PRERELEASE_NOTES.md`.
+2. Done, 24 December 2026: owner built with `Build DroidLink.command` and published `v4.1-rc2` with `PRERELEASE_NOTES.md`.
 3. Both players run Part 3 of `development/v4.1/TESTER_GUIDE.md`.
 4. Publish the normal 4.1 release only after testing passes and the owner approves. Keep 4.0 Latest until then.
 

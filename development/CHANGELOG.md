@@ -18,7 +18,7 @@ and delay depended on the host's Wi-Fi.
   connection starts to queue. `WifiSessionLock`: Wi-Fi does not sleep during a session.
 - Dark mode changes and connected controllers no longer restart the activity, which ended the session.
 - Database rules changed. They only add access. Published to the live project on 23 December 2026.
-- Version code 49.
+- Version code 49. Published by the owner as pre-release `v4.1-rc2` on 24 December 2026.
 
 ## 22 December 2026: Claude takeover
 
