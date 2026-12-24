@@ -17,7 +17,7 @@ and delay depended on the host's Wi-Fi.
 - `ButtonLossProbe`: a lost button press is resent sooner. `HostLinkGuard`: the host sends less as soon as its
   connection starts to queue. `WifiSessionLock`: Wi-Fi does not sleep during a session.
 - Dark mode changes and connected controllers no longer restart the activity, which ended the session.
-- Database rules changed. They only add access. **They must be published before the new build is useful.**
+- Database rules changed. They only add access. Published to the live project on 23 December 2026.
 - Version code 49.
 
 ## 22 December 2026: Claude takeover

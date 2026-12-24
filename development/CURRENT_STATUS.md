@@ -26,7 +26,7 @@ Do not continue there. This branch replaces it.
 | Presence, privacy settings, in-app alerts | Implemented. Rules tested, basic presence tested on an emulator. |
 | Invitations, expiry, duplicates, seat claims | Implemented. Rules and emulator tested. |
 | Seats surviving a dropped connection, both room types | Implemented. Tested on an emulator with real disconnects. |
-| Friends on live Firebase | Used successfully by the owner and a friend with RC1. The rules for name search and open-room invites are **not live yet**. |
+| Friends on live Firebase | Used successfully by the owner and a friend with RC1. The rules for name search and open-room invites were published on 23 December 2026 with the owner's approval and verified. Rollback: `git show 75e42a2:database.rules.json`. |
 | Lobby invites, name search | Implemented. Rules and emulator tested. Not tested on devices. |
 | Room-code play | Implemented. Seat handling tested on an emulator. |
 | Video freeze recovery | Implemented. Policy unit tested. Not tested with real video. |
@@ -36,7 +36,7 @@ Do not continue there. This branch replaces it.
 
 ## Next action
 
-1. With the owner's approval, publish the current `database.rules.json` to the live project (`FIREBASE_SETUP.md`).
+1. Done: the current `database.rules.json` (sha256 `d82cd0e2...`) is live. Room codes were checked right after.
 2. Owner builds with `Build DroidLink.command` and publishes `v4.1-rc2` with `PRERELEASE_NOTES.md`.
 3. Both players run Part 3 of `development/v4.1/TESTER_GUIDE.md`.
 4. Publish the normal 4.1 release only after testing passes and the owner approves. Keep 4.0 Latest until then.
