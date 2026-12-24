@@ -13,6 +13,13 @@ The remote branch checkpoint `4e2f655` is five commits ahead of `32a4f69`; the i
 
 These are existing hosted results reviewed in this session, not new local runs. No actual video, audio, input or live social tests were performed in this session. The owner confirmed real-device testing has not started. RC1 remains unchanged. Do not infer hardware success from CI. Use [TESTER_GUIDE.md](v4.1/TESTER_GUIDE.md) to return results and leave all unrun items open.
 
+## Owner device test of `v4.1-rc2`, 24 December 2026
+
+The owner reported: "everything worked perfect". They had been asked to try name search, lobby invites, INVITE TO PLAY and
+latency on the same Wi-Fi as before. No numbered results, device models or STATS screenshots were supplied, so no
+latency figures between real devices exist yet. Not confirmed separately: Wi-Fi drops of 5 and 20 seconds, 3 to 4
+players, and a 30-minute session.
+
 ## Latency lab, 23 December 2026
 
 `tools/latency-lab.sh`: two real WebRTC peers on an Android 14 emulator, simulated Wi-Fi, one clock. It uses software
