@@ -6,6 +6,12 @@
 - Owner confirmed hardware testing has not started and requested RC1 stay unchanged. Updated the status, test results, roadmap and tester handoff; no new build or release, production change, or local test run.
 - Next: preserve the existing installation, collect 4.0 baseline when available and run the numbered RC1 hardware cases. Keep all unrun gates open.
 
+## 24 December 2026: 4.1 released
+
+- The owner tested `v4.1-rc2` on real devices, then published the same APK as `v4.1`.
+- Merged into `main` with the owner's approval. Website and README moved to 4.1. PR #16 closed.
+- The tag check asked for an SDK package that does not exist. It now passes.
+
 ## 23 December 2026: owner feedback on RC1
 
 The owner tested RC1 with a friend. Friends worked. Game invites could not be found, searching a name found nothing,

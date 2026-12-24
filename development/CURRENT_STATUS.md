@@ -1,13 +1,13 @@
 # Current status
 
-Updated 23 December 2026, after the owner tested RC1.
+Updated 24 December 2026, after the 4.1 release.
 
 | Item | Value |
 | --- | --- |
-| Working branch | `feat/v4.1-takeover`, pushed to GitHub |
+| Working branch | `main` contains all of 4.1. Start new work on a fresh branch from `main`. |
 | Last code commit | See the newest `feat`, `fix` or `style` commit. Version 4.1, code 49. |
-| PR #16 | Unchanged, still a draft at `a4abba7`. This branch contains all of it. |
-| Release state | Pre-release `v4.1-rc2` (4.1, code 49) published 24 December 2026 by the owner, download verified: SHA-256 `6f72393d5a4379c0e20b6953f90901022070a301b57eeedeb7e75e54e30e3971`. `v4.1-rc1` stays available. 4.0 is still Latest. |
+| PR #16 | Closed on 24 December 2026. All of its commits are in `main`. |
+| Release state | **`v4.1` (code 49) is the Latest release**, published 24 December 2026 at `f9fbc8a`. APK SHA-256 `6f72393d5a4379c0e20b6953f90901022070a301b57eeedeb7e75e54e30e3971`, same file as `v4.1-rc2`. Website updated. |
 
 Codex's original checkout is untouched on the owner's Mac: `~/.codex/worktrees/droidlink-41-friends/DroidLink`.
 Do not continue there. This branch replaces it.
@@ -36,10 +36,12 @@ Do not continue there. This branch replaces it.
 
 ## Next action
 
-1. Owner publishes the normal release `v4.1` with the APK from `v4.1-rc2` (same file) and `DROIDLINK_4.1_RELEASE_NOTES.md`.
-2. After that, with the owner's approval, merge this branch into `main`. That also moves the website to 4.1, so the
-   release must exist first. `main` is already merged into this branch.
-3. Close draft PR #16, which this branch replaces.
+4.1 is finished. Nothing is blocking. Open items, none of them started:
+
+- Real latency figures: STATS screenshots from host and joiner in the same game.
+- 3 to 4 players on real devices.
+- Website deploys started by a release tag always fail, because the `github-pages` environment only accepts `main`.
+  Harmless: pushes to `main` deploy it, and the site reads new releases live.
 
 This chat's GitHub access cannot create or edit releases. The owner publishes and uploads files on github.com.
 
