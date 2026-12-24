@@ -33,3 +33,4 @@ Look for `STALE_TURN_RESULT_IGNORED`, `DUPLICATE_PEER_DISCARDED`, `CLAIM_LOST_PE
 10. A relay route or a truly slow connection still adds delay that the app cannot remove.
 11. GitHub issue #15, "Gamepad remote: unavailable": the host needs access to `/dev/uinput`, which most Android
    devices only allow with root or privileged setup. The app reports this correctly. It is a platform limit.
+12. Sessions with 3 to 4 players are untested on real devices in 4.1. Owner accepted this on 24 December 2026.

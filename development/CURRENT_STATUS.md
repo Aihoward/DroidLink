@@ -36,10 +36,10 @@ Do not continue there. This branch replaces it.
 
 ## Next action
 
-1. Done: the current `database.rules.json` (sha256 `d82cd0e2...`) is live. Room codes were checked right after.
-2. Done, 24 December 2026: owner built with `Build DroidLink.command` and published `v4.1-rc2` with `PRERELEASE_NOTES.md`.
-3. Both players run Part 3 of `development/v4.1/TESTER_GUIDE.md`.
-4. Publish the normal 4.1 release only after testing passes and the owner approves. Keep 4.0 Latest until then.
+1. Owner publishes the normal release `v4.1` with the APK from `v4.1-rc2` (same file) and `DROIDLINK_4.1_RELEASE_NOTES.md`.
+2. After that, with the owner's approval, merge this branch into `main`. That also moves the website to 4.1, so the
+   release must exist first. `main` is already merged into this branch.
+3. Close draft PR #16, which this branch replaces.
 
 This chat's GitHub access cannot create or edit releases. The owner publishes and uploads files on github.com.
 

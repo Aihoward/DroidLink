@@ -17,8 +17,9 @@ These are existing hosted results reviewed in this session, not new local runs. 
 
 The owner reported: "everything worked perfect". They had been asked to try name search, lobby invites, INVITE TO PLAY and
 latency on the same Wi-Fi as before. No numbered results, device models or STATS screenshots were supplied, so no
-latency figures between real devices exist yet. Not confirmed separately: Wi-Fi drops of 5 and 20 seconds, 3 to 4
-players, and a 30-minute session.
+latency figures between real devices exist yet. Asked about the Wi-Fi drop, a
+30-minute session and 3 to 4 players, the owner said that only multiple players had not been tried, and accepted that for
+release.
 
 ## Latency lab, 23 December 2026
 

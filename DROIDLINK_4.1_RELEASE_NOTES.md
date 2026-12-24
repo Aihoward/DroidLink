@@ -1,18 +1,28 @@
-# DroidLink 4.1 · The Friends Update
+**Install DroidLink 4.1 on every device in your room.** Download `DroidLink-v4.1.apk` below. Android 10 or newer is required.
 
-**Draft for private testing · Unreleased**
-Friends is available in local emulator builds only. There is no signed beta download yet.
+### Updating
+Open the APK and choose **Update**. It installs over 4.0 and keeps your profile and settings. **Do not uninstall 4.0 first**, because that deletes them. If you already have test version 2, this is the same app and you do not need to install it again.
 
-## What to try
+### Friends
+- **Add friends** by name, @handle or Friend ID, and see who is available.
+- **Invite from the lobby.** Every free seat has an INVITE button. A private lobby lets in only the friends you invite.
+- **Invite from your friends list.** INVITE TO PLAY opens a private lobby and sends the invite for you.
+- **Stay in control.** Hide your availability, turn off name search, use Do Not Disturb, or block a player.
+- Room codes still work without a Friends account.
 
-- **Add a friend once.** Connect from Friends, share your Friend ID or reserve a permanent @handle. Search by exact ID or handle, then accept or decline requests from the Requests tab.
-- **Keep your list.** Link your account before signing out or switching devices. Changing your display name keeps your friendships. Your avatar stays on your device.
-- **See who is available.** Check who is hosting, busy or in multiplayer. Hide your availability, turn on Do Not Disturb, or choose which in-app alerts you receive.
-- **Invite players.** Choose Friends by invitation when hosting. Once your room is ready, invite available friends to join as Players 2 through 4. They can accept without typing a code. Invitations last two minutes and seats are checked when joining.
-- **Keep using guest codes.** Regular room-code play is available without a Friends account.
+Link an email under Friends, Account before you sign out or change devices. An unlinked Friend ID cannot be recovered.
 
-## Test build limits
+### Smoother sessions
+- A short connection drop no longer costs you your seat, and frozen video recovers by itself in more cases.
+- When the host's connection struggles, the picture gets simpler for a moment instead of falling behind.
+- A button press lost on weak Wi-Fi reaches the game sooner.
+- Wi-Fi stays fully awake during a session.
+- Switching dark mode or connecting a controller no longer restarts the app during a game.
+- The connection indicator no longer waits on "Measuring" forever.
 
-Use test credentials only. Debug connects to local Firebase emulators and uses direct local networking. There are no background social pushes. A lost unlinked ID may be unrecoverable. An invitation that expires or a disconnected host may require another invitation.
+### Good to know
+- A friend gets your invite only while DroidLink is open on its menu.
+- A slow host connection still limits quality and delay. Use 5 GHz Wi-Fi close to the router, or Ethernet.
+- Sessions with three or four players have not been tested on real devices in this version. Please report any problems.
 
-The intended update keeps the existing Stable package and the 4.1 / 48 version already present in the development branch. Physical gameplay, stable signing, upgrade retention and live service compatibility still need verification. Keep the current Stable installation and its data intact.
+APK SHA-256: `6f72393d5a4379c0e20b6953f90901022070a301b57eeedeb7e75e54e30e3971`

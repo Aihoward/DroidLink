@@ -32,7 +32,7 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
 
       - name: Install production SDK and NDK
-        run: sdkmanager --channel=3 "platforms;android-37" "ndk;27.0.12077973"
+        run: sdkmanager --channel=3 "platforms;android-37.0" "ndk;27.0.12077973"
 
       - name: Test and check the stable release source
         run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:compileReleaseKotlin

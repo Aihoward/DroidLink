@@ -19,7 +19,7 @@
 
 DroidLink connects two Android devices for remote gameplay. The host shares game video and audio while the joining device receives the stream and sends controller input over WebRTC.
 
-DroidLink updates retain the 4.0 Stable package and signing identity, so they install over that app and preserve its saved data. Everyone in a room must run the same app version.
+DroidLink 4.1 installs over 4.0 Stable and keeps your profile and settings. It also installs alongside the old 3.7 and Ghost apps. Everyone in a room must run the same app version.
 
 ## Features
 
@@ -36,11 +36,9 @@ DroidLink updates retain the 4.0 Stable package and signing identity, so they in
 
 ## Download
 
-DroidLink 4.1 is in development. Friends is included. Debug builds use local emulators. See the [roadmap](DROIDLINK_4.1_ROADMAP.md), [local setup](tools/friend-rules-tests/README.md) and [test report](DROIDLINK_4.1_TEST_REPORT.md). The published Stable download remains unchanged.
+Download the [latest stable release](https://github.com/Aihoward/DroidLink/releases/latest) on both devices. If you have 4.0 Stable, open the APK and choose Update. Do not uninstall first, because that deletes your profile. Version 3.7 and Ghost are separate apps and keep their own data.
 
-Download the [latest published stable release](https://github.com/Aihoward/DroidLink/releases/latest) on both devices. Install updates over DroidLink 4.0 Stable without uninstalling or clearing its data. Legacy 3.7 and Ghost packages are historical separate apps; new updates target the existing stable app only.
-
-For Obtainium, keep tracking the stable APK from `Aihoward/DroidLink` with package ID `com.droidlink.app.stable`. Updates retain this package and signing certificate.
+For Obtainium, track the stable APK from `Aihoward/DroidLink` with package ID `com.droidlink.app.stable`. Updates keep this package and signing certificate.
 
 > Android may warn about installing apps from outside Google Play. Only download DroidLink APKs from this official repository.
 

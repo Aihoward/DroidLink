@@ -2,7 +2,7 @@
   'use strict';
   const OWNER = 'Aihoward';
   const REPO = 'DroidLink';
-  const STABLE_VERSION = '4.0';
+  const STABLE_VERSION = '4.1';
   const SUPPORTED_TAG = `v${STABLE_VERSION}`;
   const RELEASES_URL = `https://github.com/${OWNER}/${REPO}/releases`;
   const LOCAL_RELEASES_URL = 'releases.json';
