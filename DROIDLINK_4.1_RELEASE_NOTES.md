@@ -4,7 +4,7 @@
 Open the APK and choose **Update**. It installs over 4.0 and keeps your profile and settings. **Do not uninstall 4.0 first**, because that deletes them. If you already have test version 2, this is the same app and you do not need to install it again.
 
 ### Friends
-- **Add friends** by name, @handle or Friend ID, and see who is available.
+- **Add friends** by name, `@handle` or Friend ID, and see who is available.
 - **Invite from the lobby.** Every free seat has an INVITE button. A private lobby lets in only the friends you invite.
 - **Invite from your friends list.** INVITE TO PLAY opens a private lobby and sends the invite for you.
 - **Stay in control.** Hide your availability, turn off name search, use Do Not Disturb, or block a player.
