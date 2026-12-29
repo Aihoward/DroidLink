@@ -13,10 +13,10 @@
 | Microphone stays closed until a player can hear it, 50 quick mutes | Passed |
 | Existing Friends, room and screen tests, 41 database tests | Passed |
 
-Sound processing on synthetic sound: about 950 button clicks at four loudness levels, none sent. 95% or more of quiet and loud
+Sound processing on synthetic sound: 960 button clicks at four loudness levels, none sent. 95% or more of quiet and loud
 speech kept. Simulated echo of voice at 16 combinations of loudness and delay: 0 to 5% sent. Game sound with dialogue: under 2%
-sent, against 93 to 100% without the guard (except the quietest case, where neither sent any). Talking over a game stays 82% to
-99% intact, both players at once about 87%.
+sent, against 98 to 100% without the guard (except the quietest case, where neither sent any). Talking over a game stays 94% to
+99% intact, both players at once 87 to 89%.
 
 Cost to the game (latency lab, three rounds each, both players' voices on one machine):
 
