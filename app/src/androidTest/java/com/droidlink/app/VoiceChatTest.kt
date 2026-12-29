@@ -71,6 +71,7 @@ class VoiceChatTest {
 
         // The processing hook gets the sound in the form it expects.
         assertTrue("WebRTC sound format changed", dsp.working); val frames = dsp.levels().frames; Thread.sleep(500); assertTrue(dsp.levels().frames - frames in 35..65)
+        assertTrue("sound scale changed: ${dsp.levels().inputDb}", dsp.levels().inputDb in -18f..-12f)
 
         // Delay from microphone to the other side's sound output, without network, microphone and speaker hardware.
         val delays = (1..12).map {

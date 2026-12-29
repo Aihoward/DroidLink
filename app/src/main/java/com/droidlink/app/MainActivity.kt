@@ -1127,7 +1127,7 @@ class MainActivity : ComponentActivity() {
     private fun voiceNames(): Map<Int, String> = if (mode == "host") hostDisplayNames else mapOf(RemotePlayerSlots.HOST to "Host")
     private fun openVoicePanel() { sessionMenuOpen = false; voicePanelOpen = true; sessionBackCallback.isEnabled = true; voice?.showMeter(true) }
     private fun closeVoicePanel() { if (voicePanelOpen) { voicePanelOpen = false; voiceKeyBinding = false; sessionBackCallback.isEnabled = sessionActive; voice?.showMeter(false) } }
-    private fun changeVoice(next: VoiceSettings) { voice?.let { it.change(next); voiceSettings = it.settings } }
+    private fun changeVoice(next: VoiceSettings) { voice?.let { it.change(next); voiceSettings = it.settings }; VoiceChatService.publish(voiceUi) }
 
     private var followingGameLevel = false
     /** The game's loudness is measured only while this player's microphone could hear it. */
@@ -1492,6 +1492,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        VoiceChatService.publish(voiceUi) // The floating button may have been allowed in Android's settings just now.
         menuMusicController.onForeground()
         friendsRepository.setActive(true)
         syncMenuMusic()

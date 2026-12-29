@@ -418,6 +418,7 @@ class WebRtcManager(private val context: Context) {
             if (voiceChannel !== channel) return
             val open = channel.state() == DataChannel.State.OPEN
             Log.d(TAG, "VOICE_CHANNEL: ${channel.state()}")
+            if (channel.state() == DataChannel.State.CLOSED) voiceChannel = null // a new one may be opened
             if (open != announced) { announced = open; onVoiceChannel?.invoke(open) }
         }
         channel.registerObserver(object : DataChannel.Observer {

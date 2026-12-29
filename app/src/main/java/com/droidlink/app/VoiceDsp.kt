@@ -22,9 +22,12 @@ class VoiceDsp : ExternalAudioProcessingFactory.AudioProcessing {
     fun configure(settings: VoiceSettings, held: Boolean, guard: Boolean) = use {
         nativeConfigure(it, settings.noise.native, settings.sensitivity, VoicePolicy.gate(settings.mode, held), guard && settings.echo != EchoMode.OFF, settings.autoGain)
     }
-    /** Loudness of what this device is playing. Any thread. */
-    fun playing(levelDb: Float) = use { nativeReference(it, levelDb) }
-    fun button() = use { nativeButton(it) }
+    // These two are called by the game's sound and controller threads, so they only leave a note and never wait.
+    @Volatile private var playedDb = -100f
+    @Volatile private var pressed = false
+    /** Loudness of what this device is playing. */
+    fun playing(levelDb: Float) { if (levelDb > playedDb) playedDb = levelDb }
+    fun button() { pressed = true }
     fun reset() = use { nativeReset(it) }
     fun levels(): Levels = FloatArray(6).let { v ->
         use { nativeStats(it, v) }
@@ -47,7 +50,12 @@ class VoiceDsp : ExternalAudioProcessingFactory.AudioProcessing {
     }
 
     /** 10 ms of mono 48 kHz float samples in the 16-bit range, changed in place. */
-    fun processFrame(buffer: ByteBuffer): Boolean = synchronized(lock) { handle != 0L && nativeProcess(handle, buffer) }
+    fun processFrame(buffer: ByteBuffer): Boolean = synchronized(lock) {
+        if (handle == 0L) return false
+        nativeReference(handle, playedDb); playedDb = -100f
+        if (pressed) { pressed = false; nativeButton(handle) }
+        nativeProcess(handle, buffer)
+    }
     fun release() = synchronized(lock) { if (handle != 0L) nativeDestroy(handle); handle = 0L }
     private inline fun use(block: (Long) -> Unit) = synchronized(lock) { if (handle != 0L) block(handle) }
 

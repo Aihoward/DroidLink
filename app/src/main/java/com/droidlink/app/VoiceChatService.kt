@@ -6,8 +6,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -32,24 +34,35 @@ import java.lang.ref.WeakReference
  */
 class VoiceChatService : Service() {
     private var bubble: VoiceBubble? = null
+    private var foreground = false
+    // The buttons use a broadcast: starting a microphone service again from the background could be refused by Android.
+    private val buttons = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_MUTE -> manager?.get()?.toggleMuted()
+                ACTION_LEAVE -> manager?.get()?.disable("left from the notification")
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        ContextCompat.registerReceiver(this, buttons, IntentFilter().apply { addAction(ACTION_MUTE); addAction(ACTION_LEAVE) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val current = manager?.get()
-        when (intent?.action) {
-            ACTION_MUTE -> current?.toggleMuted()
-            ACTION_LEAVE -> current?.disable("left from the notification")
-        }
-        if (current == null || intent?.action == ACTION_LEAVE) { stopSelf(); return START_NOT_STICKY }
         running = this
-        try {
+        if (!foreground) try {
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIFICATION, notification(ui), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(NOTIFICATION, notification(ui))
+            foreground = true
         } catch (error: Exception) {
             // Without this Android still allows the microphone while DroidLink itself is on screen.
             Log.w("DroidLink", "VOICE_SERVICE_LIMITED: ${error.message}")
             stopSelf()
+            return START_NOT_STICKY
         }
         show(ui)
         return START_NOT_STICKY
@@ -58,7 +71,7 @@ class VoiceChatService : Service() {
     private fun notification(state: VoiceUi): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "DroidLink Voice Chat", NotificationManager.IMPORTANCE_LOW))
-        fun action(name: String, code: Int) = PendingIntent.getService(this, code, Intent(this, VoiceChatService::class.java).setAction(name),
+        fun action(name: String, code: Int) = PendingIntent.getBroadcast(this, code, Intent(name).setPackage(packageName),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val silent = state.muted || state.deafened
         return Notification.Builder(this, CHANNEL)
@@ -67,7 +80,7 @@ class VoiceChatService : Service() {
             .setContentText(state.status)
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setContentIntent(PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), PendingIntent.FLAG_IMMUTABLE))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
             .addAction(Notification.Action.Builder(null, if (silent) "Unmute" else "Mute", action(ACTION_MUTE, 1)).build())
             .addAction(Notification.Action.Builder(null, "Leave voice", action(ACTION_LEAVE, 2)).build())
             .build()
@@ -93,6 +106,7 @@ class VoiceChatService : Service() {
     override fun onDestroy() {
         if (running === this) running = null
         bubble?.remove(); bubble = null
+        unregisterReceiver(buttons)
         super.onDestroy()
     }
 
