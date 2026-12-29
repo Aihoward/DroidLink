@@ -113,13 +113,17 @@ object VoicePolicy {
     fun validSdp(sdp: String) = sdp.length in 16..MAX_SIGNAL_BYTES && sdp.startsWith("v=0") && sdp.contains("a=fingerprint:") &&
         sdp.contains("m=audio") && !sdp.contains("m=video") && !sdp.contains("m=application") && !sdp.contains('\u0000')
 
-    /** Mono speech, 20 ms packets, repair data for lost packets, and almost no traffic during silence. */
-    fun tuneOpus(sdp: String): String {
-        val payload = Regex("a=rtpmap:(\\d+) opus/48000", RegexOption.IGNORE_CASE).find(sdp)?.groupValues?.get(1) ?: return sdp
-        val wanted = "minptime=20;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000"
+    const val PACKET_MS = 20
+
+    /** Mono speech in short packets, repair data for lost packets, and almost no traffic during silence. */
+    fun tuneOpus(original: String, packetMs: Int = PACKET_MS): String {
+        val sdp = original.replace(Regex("a=(ptime|maxptime):[^\r\n]*\r?\n"), "")
+        val payload = Regex("a=rtpmap:(\\d+) opus/48000", RegexOption.IGNORE_CASE).find(sdp)?.groupValues?.get(1) ?: return original
+        val wanted = "minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000"
         val line = Regex("a=fmtp:$payload [^\r\n]*")
-        return if (line.containsMatchIn(sdp)) line.replace(sdp, "a=fmtp:$payload $wanted")
-        else sdp.replace(Regex("(a=rtpmap:$payload [^\r\n]*)"), "$1\r\na=fmtp:$payload $wanted")
+        val format = "a=fmtp:$payload $wanted\r\na=ptime:$packetMs"
+        return if (line.containsMatchIn(sdp)) line.replace(sdp, format)
+        else sdp.replace(Regex("(a=rtpmap:$payload [^\r\n]*)"), "$1\r\n$format")
     }
 }
 

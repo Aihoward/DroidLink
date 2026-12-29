@@ -98,6 +98,10 @@ class VoiceEngine(
         private var audible = true
         var rttMs: Double? = null; private set
         var lossPercent: Double? = null; private set
+        /** How long received sound waits to smooth out the network. */
+        var bufferMs: Double? = null; private set
+        private var lastBuffer = 0.0
+        private var lastEmitted = 0.0
         private var lastLost = 0L
         private var lastReceived = 0L
         private val sink = object : AudioTrackSink {
@@ -137,7 +141,7 @@ class VoiceEngine(
         }
 
         override fun close() {
-            current = 0L; described = false; waitingIce.clear(); sender = null; rttMs = null; lossPercent = null; lastLost = 0; lastReceived = 0
+            current = 0L; described = false; waitingIce.clear(); sender = null; rttMs = null; lossPercent = null; lastLost = 0; lastReceived = 0; bufferMs = null; lastBuffer = 0.0; lastEmitted = 0.0
             remote?.let { runCatching { it.removeSink(sink) } }
             remote = null
             peer?.let { pc -> peer = null; runCatching { pc.close() }; runCatching { pc.dispose() } }
@@ -163,6 +167,10 @@ class VoiceEngine(
                 if (stat.type == "inbound-rtp" && m["kind"] == "audio") {
                     received += (m["packetsReceived"] as? Number)?.toLong() ?: 0L
                     lost += (m["packetsLost"] as? Number)?.toLong() ?: 0L
+                    val buffered = (m["jitterBufferDelay"] as? Number)?.toDouble() ?: 0.0
+                    val emitted = (m["jitterBufferEmittedCount"] as? Number)?.toDouble() ?: 0.0
+                    if (emitted > lastEmitted) bufferMs = (buffered - lastBuffer) * 1_000 / (emitted - lastEmitted)
+                    lastBuffer = buffered; lastEmitted = emitted
                 }
                 if (stat.type == "candidate-pair" && m["nominated"] == true && m["state"] == "succeeded")
                     rttMs = (m["currentRoundTripTime"] as? Number)?.toDouble()?.times(1_000.0) ?: rttMs
@@ -207,7 +215,7 @@ class VoiceEngine(
             val done = object : SdpObserver {
                 override fun onCreateSuccess(created: SessionDescription?) { post {
                     if (epoch != current || created == null) return@post
-                    val tuned = SessionDescription(created.type, VoicePolicy.tuneOpus(created.description))
+                    val tuned = SessionDescription(created.type, VoicePolicy.tuneOpus(created.description, packetMs))
                     pc.setLocalDescription(observer(epoch) {
                         send((if (offer) VoiceSignal.Offer(epoch, tuned.description) else VoiceSignal.Answer(epoch, tuned.description)).encode())
                         applyBitrate()
@@ -282,6 +290,8 @@ class VoiceEngine(
 
     companion object {
         private const val TAG = "DroidLink"
+        /** Tests compare other values. */
+        @Volatile internal var packetMs = VoicePolicy.PACKET_MS
         // WebRTC keeps one external processing object per app process. It is created with the first voice chat, reused,
         // and never given to the game's factory: it would reduce the game's stereo sound to mono.
         private val processing by lazy { ExternalAudioProcessingFactory() }

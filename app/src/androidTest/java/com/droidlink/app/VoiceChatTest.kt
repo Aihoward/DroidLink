@@ -72,6 +72,24 @@ class VoiceChatTest {
         thread.join(5_000); assertFalse(thread.isAlive)
     }
 
+    /** Compares delay for both packet lengths, with speech starting out of silence as in a real conversation. */
+    @Test fun packetLengthAndDelay() {
+        for (packet in listOf(20, 10, 20, 10)) {
+            VoiceEngine.packetMs = packet
+            val pair = VoicePair()
+            try {
+                waitFor("sound") { pair.joiner.heard > -40f }
+                val delays = (1..12).map {
+                    pair.host.tone.on = false; waitFor("silence") { pair.joiner.heard < -60f }; Thread.sleep(300L + it * 7)
+                    val start = SystemClock.elapsedRealtime(); pair.host.tone.on = true
+                    waitFor("tone") { pair.joiner.heardAt >= start && pair.joiner.heard > -40f }; pair.joiner.heardAt - start
+                }.sorted()
+                pair.stats(); Thread.sleep(1_500); pair.stats(); Thread.sleep(300)
+                result("packet_ms=$packet delay_ms median=${delays[6]} min=${delays.first()} max=${delays.last()} jitter_buffer_ms=${pair.joiner.media.bufferMs?.toInt()}")
+            } finally { pair.close(); VoiceEngine.packetMs = VoicePolicy.PACKET_MS }
+        }
+    }
+
     @Test fun startingAndStoppingManyTimesLeavesNothingBehind() {
         fun cycle() {
             val dsp = VoiceDsp(); val engine = VoiceEngine(context, TestTone(440.0), dsp, false) {}
