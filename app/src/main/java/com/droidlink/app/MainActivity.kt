@@ -171,6 +171,17 @@ class MainActivity : ComponentActivity() {
     private var gameAudioEnabled by mutableStateOf(true)
     private var gameAudioVolume by mutableFloatStateOf(1f)
     private var controllerInputTestOpen by mutableStateOf(false)
+    private var voiceUi by mutableStateOf(VoiceUi())
+    private var voiceSettings by mutableStateOf(VoiceSettings())
+    private var voicePanelOpen by mutableStateOf(false)
+    private var voiceKeyBinding by mutableStateOf(false)
+    private var voiceKeyHeld = false
+    // Survives the automatic rebuild of a joiner's connection, so a player who was talking keeps talking.
+    private var keepVoice = false
+    private val voice: VoiceChatManager? by lazy {
+        if (!BuildConfig.VOICE_CHAT_ENABLED) null
+        else VoiceChatManager(this) { state -> voiceUi = state; VoiceChatService.publish(state); followGameLevel(state) }.also { voiceSettings = it.settings }
+    }
     private var controllerTestDisplayState by mutableStateOf(ControllerInputState())
     private var logicalControllerState = ControllerInputState()
     private var lastControllerTestUiMs = 0L
@@ -254,7 +265,7 @@ class MainActivity : ComponentActivity() {
             controllerHealthTicks++
             hostRtcBySlot.forEach { (slot, rtc) -> rtc.recoverControllerChannels("P$slot periodic health check") }
             val now = android.os.SystemClock.elapsedRealtime()
-            if (mode == "client" && joinSessionState == JoinSessionState.Connected && window.decorView.hasWindowFocus() && !sessionMenuOpen && !sessionSettingsOpen && !sessionStatsOpen && !sessionGameAudioOpen &&
+            if (mode == "client" && joinSessionState == JoinSessionState.Connected && window.decorView.hasWindowFocus() && !sessionMenuOpen && !sessionSettingsOpen && !sessionStatsOpen && !sessionGameAudioOpen && !voicePanelOpen &&
                 VideoRecoveryPolicy.rendererStalled(now, lastRendererFrameMs, lastMeaningfulInputMs)) {
                 recoverJoin("Video stopped reaching the renderer", automatic = true)
                 return
@@ -332,6 +343,7 @@ class MainActivity : ComponentActivity() {
     private fun failJoinAndRelease(message: String) {
         // The player did not choose to leave, so keep a private seat recoverable for a retry.
         cleanupSession(deleteHostRoom = false, recovering = true)
+        voice?.endSession("connection failed")
         transitionJoinState(JoinSessionState.Failed, "join timeout", "Connection failed: $message")
     }
 
@@ -350,6 +362,7 @@ class MainActivity : ComponentActivity() {
         val previousOffer = lastJoinOffer
         Log.w(TAG, "JOIN_RECOVERY: reason=$reason automatic=$automatic slot=$previousSlot")
         cleanupSession(deleteHostRoom = false, recovering = true)
+        keepVoice = true
         sessionStarting = true
         transitionJoinState(JoinSessionState.LookingForRoom, "rebuilding join connection", "Recovering video - reconnecting automatically...")
         val generation = sessionGeneration
@@ -406,6 +419,19 @@ class MainActivity : ComponentActivity() {
             Log.e(TAG, "AUDIO_UNAVAILABLE_REASON: RECORD_AUDIO permission denied")
         }
     }
+    // Asked only after the player pressed TURN ON VOICE CHAT or a microphone test. Without the notification permission
+    // voice still works; the notification is then only listed under active apps.
+    private var afterVoicePermission: (() -> Unit)? = null
+    private val voicePermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
+        afterVoicePermission?.invoke(); afterVoicePermission = null
+    }
+    private fun withVoicePermission(action: () -> Unit) {
+        val wanted = listOfNotNull(Manifest.permission.RECORD_AUDIO, if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null)
+            .filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isEmpty()) return action()
+        afterVoicePermission = action
+        voicePermissionLauncher.launch(wanted.toTypedArray())
+    }
     private val profileImageLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@registerForActivityResult
         profileStatus = "Updating picture..."
@@ -425,6 +451,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         menuMusicController = MenuMusicController(this)
+        voice // Reads the saved voice settings. Opens nothing.
         profileStore = LocalProfileStore(this)
         networkMonitor = NetworkStateMonitor(this) { state, changed -> runOnUiThread { handleNetworkState(state, changed) } }
         networkMonitor.start()
@@ -441,6 +468,7 @@ class MainActivity : ComponentActivity() {
         sessionBackCallback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
                 when { controllerInputTestOpen -> controllerInputTestOpen = false
+                    voicePanelOpen -> { closeVoicePanel(); sessionMenuOpen = sessionActive }
                     sessionGameAudioOpen -> { sessionGameAudioOpen = false; sessionMenuOpen = true }
                     sessionStatsOpen -> { sessionStatsOpen = false; sessionMenuOpen = true }
                     sessionSettingsOpen -> { sessionSettingsOpen = false; sessionMenuOpen = true }
@@ -486,12 +514,13 @@ class MainActivity : ComponentActivity() {
                             "disconnecting" -> DisconnectedScreen()
                             else -> MainShell()
                         }
-                        if (sessionActive && !readinessVisible && !sessionMenuOpen && !sessionStatsOpen && !sessionSettingsOpen && !sessionGameAudioOpen) SessionMenuRevealLayer()
+                        if (sessionActive && !readinessVisible && !sessionMenuOpen && !sessionStatsOpen && !sessionSettingsOpen && !sessionGameAudioOpen && !voicePanelOpen) SessionMenuRevealLayer()
                         if (sessionMenuOpen) SessionMenu()
                         if (friendInvitePicker) FriendInviteDialog()
                         if (sessionStatsOpen) SessionStats()
                         if (sessionSettingsOpen) SettingsScreen(inSession = true)
                         if (sessionGameAudioOpen) GameAudioPanel()
+                        if (voicePanelOpen) VoiceScreen()
                         if (sessionActive && readinessVisible) PreGameReadiness()
                     }
                 }
@@ -877,6 +906,10 @@ class MainActivity : ComponentActivity() {
                 else -> PlayerSlot("PLAYER $slot", "Player $slot", hostSlotStatus(slot), false)
             }
         }
+        if (voice != null && hostRoomReady) {
+            NeonButton(if (voiceUi.enabled) "VOICE CHAT • ON" else "VOICE CHAT", filled = false) { openVoicePanel() }
+            if (!voiceUi.enabled) Text("Turn it on here before you open your game.", color = mutedText, fontSize = 12.sp)
+        }
         if (friendState.status.isNotBlank()) Text(friendState.status, color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
         Text(captureStatus, color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
         Text(friendlyAudioStatus(), color = mutedText, fontSize = 12.sp, textAlign = TextAlign.Center)
@@ -1014,7 +1047,13 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize().pointerInput(sessionActive) {
                 detectTapGestures { revealSessionMenuButton() }
             })
-            Box(Modifier.align(Alignment.TopStart).padding(10.dp)) { ConnectionQualityBadge() }
+            Column(Modifier.align(Alignment.TopStart).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ConnectionQualityBadge()
+                if (voice != null) {
+                    VoiceChip(voiceUi, voiceSettings, neonGreen, voiceNames(), onMute = { voice?.toggleMuted() }, onTalk = { voice?.talk(it) })
+                    if (!voiceUi.enabled && menuButtonVisible && voiceUi.peers.values.any { it.ready }) NeonTextButton("JOIN VOICE CHAT", compact = true) { openVoicePanel() }
+                }
+            }
             AnimatedVisibility(
                 visible = menuButtonVisible,
                 enter = fadeIn(tween(180)),
@@ -1043,6 +1082,7 @@ class MainActivity : ComponentActivity() {
                 CompactSessionButton("AUDIO") { sessionMenuOpen = false; sessionGameAudioOpen = true }
                 CompactSessionButton("SETTINGS") { sessionMenuOpen = false; sessionSettingsOpen = true }
             }
+            if (voice != null) SessionActionButton(if (!voiceUi.enabled) "VOICE CHAT" else if (voiceUi.muted || voiceUi.deafened) "VOICE CHAT • MUTED" else "VOICE CHAT • ON", filled = false) { openVoicePanel() }
             if (BuildConfig.FRIENDS_ENABLED && mode == "host" && hostClaimedSlots.size < RemotePlayerSlots.MAX_REMOTE_PLAYERS) SessionActionButton("INVITE FRIENDS", filled = false) { friendInvitePicker = true }
             if (mode == "client") SessionActionButton("RECOVER VIDEO", filled = false) { recoverJoin("Manual video recovery", automatic = false) }
             SessionActionButton("DISCONNECT", destructive = true) { disconnectSession() }
@@ -1056,10 +1096,70 @@ class MainActivity : ComponentActivity() {
                 gameAudioEnabled = enabled; hostRtc.setGameAudioEnabled(enabled); clientRtc.setGameAudioEnabled(enabled)
             }
             Text("Volume ${(gameAudioVolume * 100).toInt()}%", color = mutedText)
-            Slider(value = gameAudioVolume, onValueChange = { gameAudioVolume = it; clientRtc.setGameAudioVolume(it) }, enabled = gameAudioEnabled, colors = SliderDefaults.colors(thumbColor = neonGreen, activeTrackColor = neonGreen))
+            Slider(value = gameAudioVolume, onValueChange = { gameAudioVolume = it; clientRtc.setGameAudioVolume(it); voice?.setGameVolume(it) }, enabled = gameAudioEnabled, colors = SliderDefaults.colors(thumbColor = neonGreen, activeTrackColor = neonGreen))
             SettingInfo("Capture", friendlyAudioStatus())
             NeonButton("BACK TO SESSION MENU", filled = false) { sessionGameAudioOpen = false; sessionMenuOpen = true }
         }
+    }
+
+    @Composable private fun VoiceScreen() {
+        val manager = voice ?: return
+        VoicePanel(voiceUi, voiceSettings, VoiceActions(
+            enable = { withVoicePermission { if (sessionActive || hostRoomCode.isNotEmpty()) manager.enable() } },
+            disable = { manager.disable("player left voice chat") },
+            mute = manager::setMuted, deafen = manager::setDeafened, change = ::changeVoice,
+            test = { echo -> withVoicePermission { if (voicePanelOpen) manager.startTest(echo) } }, endTest = manager::endTest,
+            bindTalkKey = { voiceKeyBinding = !voiceKeyBinding },
+            floatingButton = { on ->
+                changeVoice(voiceSettings.copy(floatingButton = on))
+                if (on && !android.provider.Settings.canDrawOverlays(this)) try {
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                } catch (error: ActivityNotFoundException) {
+                    android.widget.Toast.makeText(this, "This device does not offer floating buttons. Use the notification instead.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            },
+            gameVolume = if (mode == "client") ({ value -> gameAudioVolume = value; clientRtc.setGameAudioVolume(value); manager.setGameVolume(value) }) else null
+        ), neonGreen, voiceNames(), gameAudioVolume, voiceKeyBinding, host = mode == "host",
+            talkKeyName = if (voiceSettings.pushToTalkKey == 0) "None" else KeyEvent.keyCodeToString(voiceSettings.pushToTalkKey).removePrefix("KEYCODE_").removePrefix("BUTTON_").replace('_', ' '),
+            onBack = { closeVoicePanel(); sessionMenuOpen = sessionActive })
+    }
+
+    private fun voiceNames(): Map<Int, String> = if (mode == "host") hostDisplayNames else mapOf(RemotePlayerSlots.HOST to "Host")
+    private fun openVoicePanel() { sessionMenuOpen = false; voicePanelOpen = true; sessionBackCallback.isEnabled = true; voice?.showMeter(true) }
+    private fun closeVoicePanel() { if (voicePanelOpen) { voicePanelOpen = false; voiceKeyBinding = false; sessionBackCallback.isEnabled = sessionActive; voice?.showMeter(false) } }
+    private fun changeVoice(next: VoiceSettings) { voice?.let { it.change(next); voiceSettings = it.settings } }
+
+    private var followingGameLevel = false
+    /** The game's loudness is measured only while this player's microphone could hear it. */
+    private fun followGameLevel(state: VoiceUi) {
+        val wanted = state.enabled && sessionActive
+        if (wanted == followingGameLevel) return
+        followingGameLevel = wanted
+        val listener: ((Float) -> Unit)? = if (wanted) ({ level -> voice?.gamePlaying(level) }) else null
+        (if (mode == "host") hostRtc else clientRtc).setGameLevelListener(listener)
+        if (!wanted) { hostRtc.setGameLevelListener(null); clientRtc.setGameLevelListener(null) }
+    }
+
+    /** Voice signals travel over the player's own encrypted connection, so only players in this session can take part. */
+    private fun connectVoice(id: Int, rtc: WebRtcManager, offers: Boolean) {
+        val manager = voice ?: return
+        rtc.onVoiceChannel = { open -> if (open) manager.attach(id, offers, rtc::sendVoiceSignal) else manager.detach(id) }
+        rtc.onVoiceSignal = { text -> manager.signal(id, text) }
+    }
+
+    /** Returns true when the button belongs to voice chat and must not reach the game. */
+    private fun handleVoiceKey(event: KeyEvent): Boolean {
+        val manager = voice ?: return false
+        val key = ControllerButtonNormalization.canonicalKeyCode(event.keyCode)
+        if (voiceKeyBinding) {
+            if (!isControllerEvent(event.source, event.device) || !VoicePolicy.validTalkKey(key)) return false
+            if (event.action == KeyEvent.ACTION_UP) { voiceKeyBinding = false; changeVoice(voiceSettings.copy(pushToTalkKey = key)) }
+            return true
+        }
+        if (voiceKeyHeld && key == voiceSettings.pushToTalkKey && event.action == KeyEvent.ACTION_UP) { voiceKeyHeld = false; manager.talk(false); return true }
+        if (!voiceUi.enabled || voiceSettings.mode != VoiceMode.PUSH_TO_TALK || key != voiceSettings.pushToTalkKey || !clientControlActive) return false
+        if (event.action == KeyEvent.ACTION_DOWN) { voiceKeyHeld = true; manager.talk(true) }
+        return true
     }
 
     @Composable private fun SessionStats() = Box(Modifier.fillMaxSize().background(Color(0xBB000000)).windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
@@ -1386,6 +1486,8 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) enableImmersiveMode()
+        // A button released in another window would never arrive here.
+        else if (voiceKeyHeld) { voiceKeyHeld = false; voice?.talk(false) }
     }
 
     override fun onResume() {
@@ -1417,7 +1519,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun localParticipantMetadata() = MultiplayerParticipantMetadata(
-        appVersion = BuildConfig.VERSION_NAME,
+        appVersion = MultiplayerCompatibility.PLAY_VERSION,
         protocolVersion = MultiplayerCompatibility.PROTOCOL_VERSION,
         displayName = ProfilePolicy.normalizeDisplayName(localDisplayName)
     )
@@ -1663,10 +1765,12 @@ class MainActivity : ComponentActivity() {
                 hostStatus = "Android stopped screen sharing. Keep the O3 awake, then host again and allow screen sharing."
             }
         } }
+        connectVoice(slot, rtc, offers = true)
         rtc.onControlMessageReceived = { message -> handleControlMessage(slot, rtc, message) }
         rtc.onAudioStatus = { status -> if (slot == RemotePlayerSlots.PLAYER_2) runOnUiThread { audioStatus = status } }
         rtc.onDiagnostics = { update ->
             hostDiagnosticsBySlot[slot] = update
+            if (voiceUi.enabled) voice?.gameQuality(hostDiagnosticsBySlot.values.any(::gameStruggles))
             if (slot == RemotePlayerSlots.PLAYER_2) runOnUiThread { betaDiagnostics = mergeControllerDiagnostics(update) }
         }
         rtc.onDataChannelStateChanged = { label, state -> runOnUiThread {
@@ -1739,6 +1843,7 @@ class MainActivity : ComponentActivity() {
 
     private fun cleanupHostRemoteSlot(slot: Int, code: String, generation: Long, reason: String, rebuild: Boolean) {
         val rtc = hostRtcBySlot[slot] ?: return
+        voice?.detach(slot)
         Log.d(TAG, "P$slot isolated cleanup started: reason=$reason")
         hostControlsClosed -= slot
         if (hostUnclaimedPeers.remove(slot) != null) {
@@ -1899,12 +2004,17 @@ class MainActivity : ComponentActivity() {
         audioStatus = "Waiting for remote game audio..."
         clientRtc.initialize()
         clientRtc.onAudioStatus = { status -> runOnUiThread { if (isCurrentSession(generation, code)) audioStatus = status else staleSessionCallback("game audio", generation) } }
+        connectVoice(RemotePlayerSlots.HOST, clientRtc, offers = false)
         clientRtc.onControlMessageReceived = { message -> handleControlMessage(null, clientRtc, message) }
         clientRtc.onDataChannelStateChanged = { label, state -> runOnUiThread {
             if (!isCurrentSession(generation, code)) { staleSessionCallback("data channel", generation); return@runOnUiThread }
             if (label == "droidlink-controls") {
                 controlChannelOpen = state == DataChannel.State.OPEN
-                if (state == DataChannel.State.OPEN) { if (digitalResync.channelOpened()) resyncDigitalState("control channel reopened") }
+                if (state == DataChannel.State.OPEN) {
+                    if (digitalResync.channelOpened()) resyncDigitalState("control channel reopened")
+                    // 4.1 hosts ignore this message. Newer hosts answer by opening the voice channel.
+                    if (voice != null) clientRtc.sendControlMessage(VoicePolicy.CAPABILITY_MESSAGE)
+                }
                 else if (state == DataChannel.State.CLOSING || state == DataChannel.State.CLOSED) digitalResync.channelClosed()
                 updateControllerDiagnostics { copy(remoteControllerTransportStatus = if (controlChannelOpen) "Connected" else state.name) }
             }
@@ -1913,6 +2023,7 @@ class MainActivity : ComponentActivity() {
         clientRtc.onDiagnostics = { update -> runOnUiThread {
             if (!isCurrentSession(generation, code)) { staleSessionCallback("stats diagnostics", generation); return@runOnUiThread }
             betaDiagnostics = mergeControllerDiagnostics(update)
+            if (voiceUi.enabled) voice?.gameQuality(gameStruggles(update))
             rejoinBudget.observe(update)
             val now = android.os.SystemClock.elapsedRealtime()
             val activeInput = lastMeaningfulInputMs > 0L && now - lastMeaningfulInputMs <= 8_000L
@@ -2225,6 +2336,7 @@ class MainActivity : ComponentActivity() {
                 if (next == DpadState()) Log.d(TAG, "DPAD_NEUTRAL_SENT: side=host sequence=$sequence")
                 if (!injected) logBackendUnavailableOnce()
             }
+            "VOICE_CAP" -> if (playerSlot != null && voice != null && VoicePolicy.capability(message) != null) mainHandler.post { hostRtcBySlot[playerSlot]?.takeIf { it === replyRtc }?.openVoiceChannel() }
             "RESET" -> if (parts.getOrNull(1) == activeSessionId && parts.getOrNull(3)?.toIntOrNull() == playerSlot) {
                 resetRemoteInput(playerSlot ?: return, parts.getOrNull(6) ?: "remote reset")
             }
@@ -2586,13 +2698,14 @@ class MainActivity : ComponentActivity() {
             readinessVisible = false
             Log.d(TAG, "JOIN_UI_STATE: optional capability readiness overlay skipped for active joiner session")
         }
-        if (!active) { readinessVisible = false; sessionMenuOpen = false; sessionStatsOpen = false; sessionSettingsOpen = false; sessionGameAudioOpen = false; menuButtonVisible = false; controllerInputTestOpen = false }
+        if (!active) { readinessVisible = false; sessionMenuOpen = false; sessionStatsOpen = false; sessionSettingsOpen = false; sessionGameAudioOpen = false; menuButtonVisible = false; controllerInputTestOpen = false; closeVoicePanel() }
     }
 
     private fun cleanupSession(deleteHostRoom: Boolean, recovering: Boolean = false) {
         sessionGeneration++
         videoRecovery.reset()
         rejoinBudget.peerReplaced()
+        endVoice(recovering)
         friendInvitePicker = false
         hostRoomReady = false
         lastMeaningfulInputMs = 0L
@@ -2648,12 +2761,27 @@ class MainActivity : ComponentActivity() {
         Log.d(TAG, "Session cleanup complete")
     }
 
+    private fun endVoice(recovering: Boolean) {
+        closeVoicePanel()
+        voiceKeyHeld = false
+        voice?.talk(false)
+        if (recovering || keepVoice) voice?.detach(RemotePlayerSlots.HOST) else voice?.endSession("session ended")
+        keepVoice = false
+        followingGameLevel = false
+        hostRtc.setGameLevelListener(null); clientRtc.setGameLevelListener(null)
+        voice?.setGameVolume(1f)
+    }
+
+    private fun gameStruggles(update: BetaDiagnostics) = update.videoBottleneck == "BANDWIDTH LIMITED" || (update.recentPacketLossPercent ?: 0.0) >= 3.0
+
     private fun detachRenderer() {
         renderer?.let { releaseRenderer(it, "session detach") }
     }
 
     @SuppressLint("RestrictedApi") // Activity-level controller interception intentionally delegates unhandled events.
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (voiceUi.enabled) voice?.buttonPressed()
+        if ((voiceKeyBinding || voiceUi.enabled || voiceKeyHeld) && handleVoiceKey(event)) return true
         if (clientControlActive && isControllerEvent(event.source, event.device)) {
             val down = event.action == KeyEvent.ACTION_DOWN
             val up = event.action == KeyEvent.ACTION_UP
@@ -2894,6 +3022,7 @@ class MainActivity : ComponentActivity() {
         if (::networkMonitor.isInitialized) networkMonitor.stop()
         friendsRepository.close()
         cleanupSession(deleteHostRoom = true)
+        voice?.release()
         hostRtc.release(); clientRtc.release()
         menuMusicController.release()
         if (receiverRegistered) { try { unregisterReceiver(projectionReadyReceiver) } catch (_: Exception) {}; receiverRegistered = false }

@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <stdint.h>
 #include "voice_dsp.h"
 
 #define D ((VoiceDsp *)(intptr_t)h)

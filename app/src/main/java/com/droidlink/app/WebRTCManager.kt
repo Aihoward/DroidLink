@@ -26,6 +26,7 @@ class WebRtcManager(private val context: Context) {
         private const val TAG = "DroidLink"
         private const val CONTROL_CHANNEL = "droidlink-controls"
         private const val AXIS_CHANNEL = "droidlink-axes"
+        private const val VOICE_CHANNEL = "droidlink-voice"
         private const val VIDEO_STREAM_ID = "DROIDLINK_VIDEO_STREAM"
         private const val AUDIO_STREAM_ID = "DROIDLINK_AUDIO_STREAM"
     }
@@ -39,6 +40,9 @@ class WebRtcManager(private val context: Context) {
     var onScreenCaptureStopped: (() -> Unit)? = null
     var onDataChannelStateChanged: ((String, DataChannel.State) -> Unit)? = null
     var onIceGatheringStateChanged: ((PeerConnection.IceGatheringState) -> Unit)? = null
+    /** Voice chat setup messages. They have their own channel, so they can never hold up a controller button. */
+    var onVoiceSignal: ((String) -> Unit)? = null
+    var onVoiceChannel: ((Boolean) -> Unit)? = null
 
     private val lock = Any()
     private val eglBase = EglBase.create()
@@ -49,6 +53,8 @@ class WebRtcManager(private val context: Context) {
     @Volatile private var peer: PeerConnection? = null
     private var dataChannel: DataChannel? = null
     private var axisDataChannel: DataChannel? = null
+    @Volatile private var voiceChannel: DataChannel? = null
+    private val voiceUse = java.util.concurrent.locks.ReentrantLock()
     private var ownsControllerChannels = false
     private var lastChannelRecoveryMs = 0L
     private var controlSendFailures = 0L
@@ -79,6 +85,8 @@ class WebRtcManager(private val context: Context) {
     private var lastFramesDropped = 0L
     private var remoteVideoTrack: VideoTrack? = null
     private var remoteGameAudioTrack: AudioTrack? = null
+    @Volatile private var gameLevelListener: ((Float) -> Unit)? = null
+    private var gameLevelSink: AudioTrackSink? = null
     private var localAudioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
     private var statsThread: HandlerThread? = null
@@ -309,6 +317,7 @@ class WebRtcManager(private val context: Context) {
         if (mediaTrack is AudioTrack) {
             mediaTrack.setEnabled(true)
             remoteGameAudioTrack = mediaTrack
+            attachGameLevelSink()
             peer?.setAudioPlayout(true)
             Log.d(TAG, "GAME_AUDIO_REMOTE_TRACK_RECEIVED: callback=$callback id=${mediaTrack.id()}")
             Log.d(TAG, "GAME_AUDIO_PLAYOUT_ACTIVE: enabled=${mediaTrack.enabled()}")
@@ -335,6 +344,7 @@ class WebRtcManager(private val context: Context) {
 
     private fun registerDataChannel(channel: DataChannel?, origin: String) {
         channel ?: return
+        if (channel.label() == VOICE_CHANNEL) return registerVoiceChannel(channel)
         val isAxis = channel.label() == AXIS_CHANNEL
         val previous = if (isAxis) axisDataChannel else dataChannel
         previous?.takeIf { it !== channel }?.let { try { it.unregisterObserver(); it.close(); it.dispose() } catch (_: Exception) {} }
@@ -391,6 +401,77 @@ class WebRtcManager(private val context: Context) {
         Log.d(TAG, "DataChannel received/created ($origin): label=${channel.label()} state=${channel.state()}")
         // A local or fast peer can open the channel before the observer was attached; report it so state is not missed.
         if (channel.state() == DataChannel.State.OPEN) onDataChannelStateChanged?.invoke(channel.label(), DataChannel.State.OPEN)
+    }
+
+    /** Host only, and only after the joiner said it knows voice chat: 4.1 would mistake this channel for its controls. */
+    fun openVoiceChannel() {
+        val current = peer ?: return
+        if (closed || voiceChannel != null) return
+        registerVoiceChannel(current.createDataChannel(VOICE_CHANNEL, DataChannel.Init().apply { ordered = true }) ?: return)
+    }
+
+    private fun registerVoiceChannel(channel: DataChannel) {
+        dropVoiceChannel()
+        voiceChannel = channel
+        var announced = false
+        fun state() {
+            if (voiceChannel !== channel) return
+            val open = channel.state() == DataChannel.State.OPEN
+            Log.d(TAG, "VOICE_CHANNEL: ${channel.state()}")
+            if (open != announced) { announced = open; onVoiceChannel?.invoke(open) }
+        }
+        channel.registerObserver(object : DataChannel.Observer {
+            override fun onStateChange() = state()
+            override fun onBufferedAmountChange(previousAmount: Long) = Unit
+            override fun onMessage(buffer: DataChannel.Buffer?) {
+                buffer ?: return
+                val size = buffer.data.remaining()
+                if (buffer.binary || size !in 1..VoicePolicy.MAX_SIGNAL_BYTES || voiceChannel !== channel) return
+                val bytes = ByteArray(size); buffer.data.get(bytes)
+                onVoiceSignal?.invoke(String(bytes, Charsets.UTF_8))
+            }
+        })
+        if (channel.state() == DataChannel.State.OPEN) state()
+    }
+
+    fun sendVoiceSignal(text: String): Boolean {
+        val channel = voiceChannel ?: return false
+        // Leaving a session closes the channel on another thread. Never let it disappear in the middle of a send.
+        if (!voiceUse.tryLock(100, java.util.concurrent.TimeUnit.MILLISECONDS)) return false
+        return try {
+            voiceChannel === channel && channel.state() == DataChannel.State.OPEN &&
+                channel.send(DataChannel.Buffer(ByteBuffer.wrap(text.toByteArray(Charsets.UTF_8)), false))
+        } catch (error: IllegalStateException) { false } finally { voiceUse.unlock() }
+    }
+
+    private fun dropVoiceChannel() {
+        val old = voiceChannel ?: return
+        voiceChannel = null
+        val held = voiceUse.tryLock(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+        try { old.unregisterObserver(); old.close(); old.dispose() } catch (_: Exception) {} finally { if (held) voiceUse.unlock() }
+    }
+
+    /** Reports how loud the game is on this device. Voice chat uses it to tell game sound from the player. */
+    fun setGameLevelListener(listener: ((Float) -> Unit)?) {
+        gameLevelListener = listener
+        audioStreaming.levelListener = listener
+        if (listener == null) detachGameLevelSink() else attachGameLevelSink()
+    }
+
+    private fun attachGameLevelSink() = synchronized(lock) {
+        val track = remoteGameAudioTrack ?: return@synchronized
+        if (gameLevelListener == null || gameLevelSink != null) return@synchronized
+        val sink = object : AudioTrackSink {
+            override fun onData(audio: ByteBuffer, bits: Int, rate: Int, channels: Int, frames: Int, time: Long) {
+                if (bits == 16) gameLevelListener?.invoke(VoiceDsp.level16(audio, frames * channels))
+            }
+        }
+        try { track.addSink(sink); gameLevelSink = sink } catch (error: Exception) { Log.w(TAG, "GAME_LEVEL_UNAVAILABLE", error) }
+    }
+
+    private fun detachGameLevelSink() = synchronized(lock) {
+        gameLevelSink?.let { sink -> try { remoteGameAudioTrack?.removeSink(sink) } catch (_: Exception) {} }
+        gameLevelSink = null
     }
 
     private fun startStatsCollector() {
@@ -1255,10 +1336,13 @@ class WebRtcManager(private val context: Context) {
         onScreenCaptureStopped = null
         onDataChannelStateChanged = null
         onIceGatheringStateChanged = null
+        onVoiceSignal = null; onVoiceChannel = null
+        detachGameLevelSink()
         statsHandler?.removeCallbacksAndMessages(null)
         statsThread?.quitSafely()
         statsHandler = null
         statsThread = null
+        dropVoiceChannel()
         try { dataChannel?.unregisterObserver(); dataChannel?.close(); dataChannel?.dispose() } catch (_: Exception) {}
         try { axisDataChannel?.unregisterObserver(); axisDataChannel?.close(); axisDataChannel?.dispose() } catch (_: Exception) {}
         try { peer?.close(); peer?.dispose() } catch (_: Exception) {}
@@ -1299,6 +1383,8 @@ class WebRtcManager(private val context: Context) {
         onAudioStatus = null
         onDataChannelStateChanged = null
         onIceGatheringStateChanged = null
+        onVoiceSignal = null; onVoiceChannel = null
+        detachGameLevelSink()
         statsHandler?.removeCallbacksAndMessages(null)
         statsThread?.quitSafely()
         statsHandler = null; statsThread = null
@@ -1310,6 +1396,7 @@ class WebRtcManager(private val context: Context) {
         audioStreaming.stop()
         try { localAudioTrack?.dispose() } catch (_: Exception) {}
         try { localAudioSource?.dispose() } catch (_: Exception) {}
+        dropVoiceChannel()
         try { dataChannel?.unregisterObserver(); dataChannel?.close(); dataChannel?.dispose() } catch (_: Exception) {}
         try { axisDataChannel?.unregisterObserver(); axisDataChannel?.close(); axisDataChannel?.dispose() } catch (_: Exception) {}
         try { peer?.close(); peer?.dispose() } catch (_: Exception) {}

@@ -5,6 +5,7 @@ on:
     branches:
       - 'feat/v4.1-recovery-friends'
       - 'feat/v4.1-takeover'
+      - 'feat/v4.2-voice-chat'
   pull_request:
     branches:
       - 'release/v4.0-stable'
@@ -14,6 +15,16 @@ permissions:
   contents: read
 
 jobs:
+  voice-processing:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install numpy scipy pytest espeakng-loader
+      - name: Measure voice processing on synthetic speech, clicks and echo
+        run: python3 -m pytest -q -s tools/voice-dsp-tests
   android-tests:
     runs-on: ubuntu-24.04
     steps:

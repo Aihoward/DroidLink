@@ -15,8 +15,10 @@ android {
         applicationId = "com.droidlink.app.stable"
         minSdk = 29
         targetSdk = 37
-        versionCode = 49
-        versionName = "4.1"
+        versionCode = 50
+        versionName = "4.2-alpha1"
+        // Voice chat. false removes it from the app completely: no button, no messages, no audio code.
+        buildConfigField("boolean", "VOICE_CHAT_ENABLED", "true")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild { ndkBuild { arguments += "NDK_APPLICATION_MK:=src/main/jni/Application.mk" } }

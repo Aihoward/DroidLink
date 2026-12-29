@@ -15,6 +15,8 @@ class AudioStreamingManager(private val context: Context) {
     private var audioRecord: AudioRecord? = null
     @Volatile private var pcmLogged = false
     private var silentCallbacks = 0
+    /** Voice chat uses only the loudness of the captured game, to recognize it in the microphone. Null while voice is off. */
+    @Volatile var levelListener: ((Float) -> Unit)? = null
     var onStatus: ((String) -> Unit)? = null
     @Volatile var outputState: String = "Not started"
         private set
@@ -78,6 +80,7 @@ class AudioStreamingManager(private val context: Context) {
             }
             if (copied < wanted) while (buffer.position() < wanted) buffer.put(0)
             buffer.rewind()
+            levelListener?.let { listener -> if (copied > 0) listener(VoiceDsp.level16(buffer, copied / 2)) }
             if (copied > 0 && !pcmLogged) {
                 var sumSquares = 0.0; var samples = 0; var index = 0
                 while (index + 1 < copied) { val sample = buffer.getShort(index).toDouble() / Short.MAX_VALUE; sumSquares += sample * sample; samples++; index += 32 }
@@ -114,6 +117,8 @@ class AudioStreamingManager(private val context: Context) {
             .addMatchingUsage(AudioAttributes.USAGE_GAME)
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
             .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            // Never send DroidLink's own sound, above all a player's voice, back into the game stream.
+            .excludeUid(android.os.Process.myUid())
             .build()
         val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(SAMPLE_RATE).setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build()
