@@ -5,7 +5,7 @@
 - Reproduced on the emulator with alpha 2 seat code: first joiner's signaling dropped, second joiner got seat 2 instead of 3
   (run 52461136722).
 - With the fix: 2, 3 and 4 are given out while the first player is away, the first player returns to seat 2, also after a
-  rebuilt connection. See CI for the commit.
+  rebuilt connection. All four CI jobs passed for `414ed66` (run 52463095126).
 - The ready screen title has a unit test. Virtual controllers and games with 3 or 4 players: **not tested**, they need devices.
 
 ## Owner device test of `v4.2-alpha2`, 28 December 2026
