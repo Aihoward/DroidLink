@@ -48,7 +48,6 @@ data class VoiceUi(
     val rttMs: Int? = null,
     val bufferMs: Int? = null,
     val concealedPercent: Float? = null,
-    val gameLowered: Boolean = false,
     val testing: Boolean = false,
     val inputDb: Float = -100f,
     val gateOpen: Boolean = false,

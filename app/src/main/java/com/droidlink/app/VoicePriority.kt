@@ -12,6 +12,8 @@ object VoicePriority {
     const val STEADY = 0.5f
     const val TALKING = 0.2f
     const val HOLD_MS = 900L
+    /** A lost connection usually returns within this time. */
+    const val DROP_GRACE_MS = 10_000L
     /** How far the host's media volume goes down. */
     const val HOST_LOWER_DB = 9f
     private const val MAX_BOOST = 1.6f

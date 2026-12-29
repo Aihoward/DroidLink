@@ -1,5 +1,15 @@
 # Test results
 
+## Owner device test of `v4.2-alpha1`, 28 December 2026
+
+With a remote player; device models, volume and numbers not supplied. Reported: connected, sounded great, no echo of the own
+voice, mute and the microphone button worked, microphone gone after leaving, voice came back by itself while the other
+player's connection dropped in and out. Problems: the other player was hard to hear because the game was so loud, and a little of the
+owner's own device sound came back. Overall 9 out of 10. Bluetooth, long sessions, heat and battery not reported.
+
+Answer in alpha 2, synthetic sound only: voice 19.8 to 21 dB below full scale instead of 25.5 to 26.8; leftover game sound between words 30
+to 33 dB below the voice instead of 21 to 27.
+
 ## 4.2 voice chat, 28 December 2026
 
 **No real device was used.** Emulator: Android 14 on a GitHub runner. Sound: synthetic speech, clicks, fan, game and echo.

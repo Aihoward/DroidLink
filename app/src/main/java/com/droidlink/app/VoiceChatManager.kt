@@ -79,7 +79,8 @@ class VoiceChatManager(context: Context, private val onGameVolume: (Float) -> Un
     private var published = VoiceUi()
     private val hostVolume = HostVolume(app).also { runCatching { it.restore() } } // after a crash
     private var talkedAt = 0L
-    private var wasConnected = false
+    private var hosting = false
+    private var linkedAt = -VoicePriority.DROP_GRACE_MS
 
     // ---- called by the screens -------------------------------------------------------------
 
@@ -230,15 +231,15 @@ class VoiceChatManager(context: Context, private val onGameVolume: (Float) -> Un
     }
     /** Host: lowers this device's media volume once. Joiner: moves the game's own volume a step closer to where it belongs. */
     private fun givePriority() {
-        // Stays through short interruptions, so the game does not jump up and down on a bad connection.
-        wasConnected = enabled && (wasConnected || connected())
-        val active = wasConnected && settings.priority
-        val hosting = peers.values.any { it.offers }
+        val now = SystemClock.elapsedRealtime()
+        if (connected()) linkedAt = now
+        // Stays through short drops, so the game does not jump up and down on a bad connection.
+        val active = enabled && settings.priority && now - linkedAt < VoicePriority.DROP_GRACE_MS
+        if (peers.isNotEmpty()) hosting = peers.values.any { it.offers }
         val before = hostVolume.boost
         runCatching { if (active && hosting) hostVolume.lower() else if (!active) hostVolume.restore() }
             .onFailure { Log.w(TAG, "VOICE_PRIORITY_UNAVAILABLE: ${it.message}") } // some Do Not Disturb modes refuse volume changes
         if (hostVolume.boost != before) applyOutput()
-        val now = SystemClock.elapsedRealtime()
         if (published.speaking || published.peers.values.any { it.speaking }) talkedAt = now
         val target = VoicePriority.gameShare(active && !hosting, connected = true, talking = now - talkedAt < VoicePriority.HOLD_MS)
         val next = if (enabled) VoicePriority.step(gameShare, target) else 1f
@@ -367,7 +368,6 @@ class VoiceChatManager(context: Context, private val onGameVolume: (Float) -> Un
             // Shown only in the panel, and refreshed every three seconds.
             bufferMs = if (meter) peers.values.mapNotNull { it.media?.bufferMs }.maxOrNull()?.toInt() else null,
             concealedPercent = if (meter) peers.values.mapNotNull { it.media?.concealedPercent }.maxOrNull()?.toFloat() else null,
-            gameLowered = wasConnected && settings.priority,
             testing = tester != null,
             inputDb = if (meter && levels != null && (mic == MicState.LIVE || tester != null)) levels.inputDb else -100f,
             gateOpen = meter && levels?.open == true,

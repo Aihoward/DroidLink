@@ -43,6 +43,12 @@ With 3 or 4 players, everyone talks with the host. Joiners do not hear each othe
    and strength, and sends nothing that could be just echo. It is off with wired, USB and LE headsets.
 3. If the speaker is very loud in the microphone, the panel says so. In that state voice behaves like a walkie-talkie.
 
+## Voices before the game
+
+`VoicePriority.kt`. The joiner's DroidLink plays the game, so it lowers the game directly. The host's game is another app that
+DroidLink cannot turn down alone, so the device's media volume goes down and voices are raised to make up part of it. The
+stream to other players keeps its level. Quieter game sound also means less of it in the microphone.
+
 ## Button clicks
 
 RNNoise lowers clicks, fans and room noise. The gate needs about 30 ms of real speech before it opens, and clicks are

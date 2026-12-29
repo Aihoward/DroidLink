@@ -1,5 +1,12 @@
 # Development changelog
 
+## 28 December 2026: 4.2-alpha2, voices before the game
+
+- Joiner: the game drops to 50% while voice is connected and 20% while anyone talks. Host: the media volume goes down about
+  9 dB and is put back afterwards, also after a crash. Setting: "Voices louder than the game", on by default.
+- Voices are sent 5 to 6 dB louder. Game sound between words is turned down inside the open gate.
+- Menu music stops while voice is on.
+
 ## 28 December 2026: 4.2-alpha1, voice chat
 
 - Two-way voice between host and joiners with its own engine, microphone service, panel, in-game chip and floating button.
