@@ -32,3 +32,5 @@ keystore.properties
 
 # Local signed builds
 /release-output/
+__pycache__/
+.pytest_cache/
