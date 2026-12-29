@@ -107,6 +107,48 @@ class FriendsRoomTest {
         }
     }
 
+    /**
+     * The owner's three-player report. The first player's signaling drops while the host still has their
+     * working connection, and somebody else joins in that moment.
+     */
+    @Test fun aNewPlayerNeverSharesTheSeatOfOneWhoIsStillPlaying() = runBlocking {
+        withContext(Dispatchers.Main) {
+            check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val apps = List(2) { FirebaseApp.initializeApp(context,FirebaseApp.getInstance().options,"player-$it-"+UUID.randomUUID()) }
+            val databases = apps.map { FirebaseDatabase.getInstance(it).apply { useEmulator("127.0.0.1",9000) } }
+            val metadata = MultiplayerParticipantMetadata("4.1",1,"Guest")
+            val host = FirebaseRoomManager()
+            val first = FirebaseRoomManager(databases[0])
+            val second = FirebaseRoomManager(databases[1])
+            suspend fun FirebaseRoomManager.join(code: String): RemoteSlotAssignment {
+                val next = CompletableDeferred<RemoteSlotAssignment>()
+                claimRemoteSlot(code,UUID.randomUUID().toString(),metadata,{next.complete(it)},{next.completeExceptionally(Exception(it))})
+                return withTimeout(8_000) { next.await() }
+            }
+            val created = CompletableDeferred<String>()
+            host.createRoom(metadata,{created.complete(it)},{created.completeExceptionally(Exception(it))})
+            val code = withTimeout(8_000) { created.await() }
+            val claims = DroidLinkFirebase.database.getReference("rooms/$code/claims")
+            val seat = Watch(claims.child("2/joinerId"))
+            try {
+                val one = first.join(code)
+                assertEquals(2,one.playerSlot)
+                // What a connected player leaves in the room.
+                DroidLinkFirebase.database.getReference("rooms/$code/slots/2/answer").setValue("v=0").await()
+                eventually("first player seated") { seat.seen.lastOrNull() == one.joinerId }
+                databases[0].goOffline()
+                eventually("first player's claim dropped") { null in seat.seen.dropWhile { it == null } }
+                assertEquals("Seat of the second player",3,second.join(code).playerSlot)
+            } finally {
+                databases[0].goOnline()
+                seat.close()
+                host.deleteRoom(code)
+                apps.forEach { it.delete() }
+            }
+        }
+    }
+
     @Test fun connectingFriendsWorksRightAfterUsingRoomCodes() = runBlocking {
         withContext(Dispatchers.Main) {
             check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")

@@ -9,7 +9,7 @@ import java.security.SecureRandom
 data class RemoteSlotAssignment(val playerSlot: Int, val joinerId: String)
 data class RemoteParticipantClaim(val playerSlot: Int, val joinerId: String, val displayName: String)
 
-class FirebaseRoomManager {
+class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFirebase.database) {
     companion object {
         private const val TAG = "DroidLink"
     }
@@ -21,10 +21,10 @@ class FirebaseRoomManager {
     // Firebase's checked-in Android resources already specify the same database
     // URL. Use the configured instance so staging Auth, friends and rooms
     // cannot accidentally point to different projects.
-    private val rooms = DroidLinkFirebase.database.getReference("rooms")
-    private val protectedAdmission by lazy { FriendRoomAdmission(DroidLinkFirebase.database.reference) }
+    private val rooms = database.getReference("rooms")
+    private val protectedAdmission by lazy { FriendRoomAdmission(database.reference) }
     private fun roomRef(code: String) = if (FriendPolicy.protectedCode(code))
-        DroidLinkFirebase.database.getReference("friendRooms/$code") else rooms.child(code)
+        database.getReference("friendRooms/$code") else rooms.child(code)
     private val valueListeners = mutableListOf<ValueRegistration>()
     private val childListeners = mutableListOf<ChildRegistration>()
     private val claimDisconnects = mutableMapOf<String, OnDisconnect>()
