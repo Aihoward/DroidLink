@@ -1,5 +1,18 @@
 # Test results
 
+## 4.2-alpha3, 3 and 4 players, 29 December 2026
+
+- Reproduced on the emulator with alpha 2 seat code: first joiner's signaling dropped, second joiner got seat 2 instead of 3
+  (run 52461136722).
+- With the fix: 2, 3 and 4 are given out while the first player is away, the first player returns to seat 2, also after a
+  rebuilt connection. See CI for the commit.
+- The ready screen title has a unit test. Virtual controllers and games with 3 or 4 players: **not tested**, they need devices.
+
+## Owner device test of `v4.2-alpha2`, 28 December 2026
+
+Voice much better and louder than the game; voice accepted for now. With a third player connected, before Def Jam, both joiners were
+shown as DroidLink Player 2.
+
 ## Owner device test of `v4.2-alpha1`, 28 December 2026
 
 With a remote player; device models, volume and numbers not supplied. Reported: connected, sounded great, no echo of the own

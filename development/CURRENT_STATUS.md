@@ -1,15 +1,15 @@
 # Current status
 
-## 4.2 voice chat alpha, 28 December 2026
+## 4.2 alpha, 29 December 2026
 
 | Item | Value |
 | --- | --- |
 | Branch | `feat/v4.2-voice-chat`, from `main` `61e0220`. Not merged, not released. |
-| Version | 4.2-alpha2, code 51. Plays with 4.1. |
-| State | Implemented. Compiled with SDK 37. Unit, emulator and sound-processing tests pass. Alpha 1 tested by the owner with a remote player: 9 out of 10. Alpha 2 answers that feedback and is not tested on devices. |
+| Version | 4.2-alpha3, code 52. Plays with 4.1. |
+| State | Implemented. Compiled with SDK 37. Unit, emulator and sound-processing tests pass. Alpha 1 tested by the owner with a remote player: 9 out of 10. Alpha 2 tested by the owner: voice much better and louder than the game, voice accepted for now. Alpha 3 fixes two joiners sharing Player 2. Not tested on devices. |
 | Read first | `development/v4.2/VOICE_CHAT.md` |
-| Next action | Owner runs `development/v4.2/DEVICE_TEST_CHECKLIST.md`. Fix findings, starting with echo and delay. |
-| Signed APKs | Built on the owner's Mac on 28 December 2026 with the 4.0 key. Alpha 1 from `da026c3`, published as pre-release `v4.2-alpha1`. Alpha 2 from `480d220`, in `DroidLink-4.1/voice-chat-4.2-alpha2/release-output/`, SHA-256 `1457642ebf2338f6c5dae6023ad64a95f961f7b9a4d39b577ece8e2527ca6447`, waiting for the owner to publish it. |
+| Next action | Owner runs `development/v4.2/DEVICE_TEST_CHECKLIST.md`. First: 3 and 4 players, each with an own number and an own controller in the game. |
+| Signed APKs | Built on the owner's Mac on 28 December 2026 with the 4.0 key. Alpha 1 from `da026c3`, published as pre-release `v4.2-alpha1`. Alpha 2 from `480d220`, in `DroidLink-4.1/voice-chat-4.2-alpha2/release-output/`, SHA-256 `1457642ebf2338f6c5dae6023ad64a95f961f7b9a4d39b577ece8e2527ca6447`, published as `v4.2-alpha2`. |
 | Needs approval | Release or pre-release, merge to `main`, any server change, any announcement |
 
 ## 4.1

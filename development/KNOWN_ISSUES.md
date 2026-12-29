@@ -36,4 +36,9 @@ Look for `STALE_TURN_RESULT_IGNORED`, `DUPLICATE_PEER_DISCARDED`, `CLAIM_LOST_PE
 10. A relay route or a truly slow connection still adds delay that the app cannot remove.
 11. GitHub issue #15, "Gamepad remote: unavailable": the host needs access to `/dev/uinput`, which most Android
    devices only allow with root or privileged setup. The app reports this correctly. It is a platform limit.
-12. Sessions with 3 to 4 players are untested on real devices in 4.1. Owner accepted this on 24 December 2026.
+12. 3 to 4 players: the owner's first test on 28 December 2026 showed two joiners as Player 2. Two faults fixed in 4.2-alpha3 and
+   tested on an emulator. Not confirmed on devices, and it is not certain which fault the owner saw. If it happens again, compare
+   the numbers on the host's ready screen with the emulator's controller list.
+13. Private rooms: the host may not write claims, so a new player can still take the seat of one whose signaling has just
+   dropped. The first player then rejoins under another number. A fix needs a database rule change and the owner's approval.
+14. The Player 4 controller is created when a third joiner arrives. A game that is already open may not see it.

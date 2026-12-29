@@ -16,7 +16,7 @@ Update these files after each milestone and before ending a session.
 
 ## Fixed decisions (owner)
 
-- Package `com.droidlink.app.stable`. Released: 4.1, code 49. In development: 4.2-alpha2, code 51, on `feat/v4.2-voice-chat`.
+- Package `com.droidlink.app.stable`. Released: 4.1, code 49. In development: 4.2-alpha3, code 52, on `feat/v4.2-voice-chat`.
   Every build installs over the previous one and keeps user data.
 - Sign only with the original 4.0 key. Never create a replacement. Never print, commit or copy credentials.
 - No separate Ghost app and no public debug APK.

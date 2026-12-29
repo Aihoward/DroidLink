@@ -1,5 +1,15 @@
 # Development changelog
 
+## 29 December 2026: 4.2-alpha3, 3 and 4 players
+
+The owner saw two joiners as "DroidLink Player 2". Two faults were found. Both were already in 4.1.
+
+- A joiner whose signaling dropped kept playing, but the seat looked free, so the next joiner got the same number. The host
+  now puts the claim back (`holdSeat`), which also protects against joiners on 4.1. Joiners avoid a seat that still has an
+  answer. A returning player asks for the previous seat.
+- The host's ready screen always showed the lowest number. It now names every connected player and the controller to pick.
+- No change to virtual controller names or IDs, database rules, or `PLAY_VERSION`.
+
 ## 28 December 2026: 4.2-alpha2, voices before the game
 
 - Joiner: the game drops to 50% while voice is connected and 20% while anyone talks. Host: the media volume goes down about

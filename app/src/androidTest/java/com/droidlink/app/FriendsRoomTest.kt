@@ -161,7 +161,8 @@ class FriendsRoomTest {
     @Test fun theHostHoldsASeatUntilItsPlayerReturns() = runBlocking {
         threePlayers { code, host, players, seat ->
             val claims = mutableListOf<RemoteParticipantClaim>()
-            host.listenForRemoteClaims(code,"test",{ claims += it },{ if (!it.held) host.holdSeat(code,it,guest) },{ error(it) })
+            var stillConnected = true // The app holds a seat only while the player's peer is alive.
+            host.listenForRemoteClaims(code,"test",{ claims += it },{ if (stillConnected && !it.held) host.holdSeat(code,it,guest) },{ error(it) })
             val one = players[0].first.join(code)
             players[0].first.keepClaim(code,one,guest)
             eventually("first player seated") { claims.any { it.joinerId == one.joinerId } }
@@ -186,6 +187,7 @@ class FriendsRoomTest {
             host.releaseHeldSeat(code,2,one.joinerId)
             delay(1_500)
             assertNotNull("The returned player keeps the seat",seat.seen.last())
+            stillConnected = false
             host.releaseHeldSeat(code,2,back.joinerId)
             eventually("seat free") { seat.seen.last() == null }
         }

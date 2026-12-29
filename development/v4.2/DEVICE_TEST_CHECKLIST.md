@@ -39,7 +39,7 @@ Useful to send back: the numbers under VOICE CHAT > ADVANCED, and the result of 
 - [ ] Mute and unmute 20 times quickly. Leave and rejoin voice 10 times. Start and end 10 sessions.
 - [ ] 60-minute session: note battery, heat, RAM and delay at the start and end, once with voice and once without
 - [ ] 4.2 with 4.1, in both directions: the game works, voice says it is unavailable
-- [ ] Three players
+- [ ] Three players, then four: numbers 2, 3 and 4 on the ready screen, and each player moves an own character
 
 ## Games
 
