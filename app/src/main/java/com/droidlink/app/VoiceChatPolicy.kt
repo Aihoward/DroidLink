@@ -114,6 +114,8 @@ object VoicePolicy {
         sdp.contains("m=audio") && !sdp.contains("m=video") && !sdp.contains("m=application") && !sdp.contains('\u0000')
 
     const val PACKET_MS = 20
+    /** How much network variation the receive buffer covers. Only for the voice engine; the game's sound keeps WebRTC's default. */
+    const val BUFFER_TRIAL = ""
 
     /** Mono speech in short packets, repair data for lost packets, and almost no traffic during silence. */
     fun tuneOpus(original: String, packetMs: Int = PACKET_MS): String {
