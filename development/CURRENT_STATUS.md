@@ -1,5 +1,18 @@
 # Current status
 
+## 4.2 voice chat alpha, 28 December 2026
+
+| Item | Value |
+| --- | --- |
+| Branch | `feat/v4.2-voice-chat`, from `main` `61e0220`. Not merged, not released. |
+| Version | 4.2-alpha1, code 50. Plays with 4.1. |
+| State | Implemented. Compiled with SDK 37. Unit, emulator and sound-processing tests pass. **No real-device test.** |
+| Read first | `development/v4.2/VOICE_CHAT.md` |
+| Next action | Owner runs `development/v4.2/DEVICE_TEST_CHECKLIST.md`. Fix findings, starting with echo and delay. |
+| Needs approval | Release or pre-release, merge to `main`, any server change, any announcement |
+
+## 4.1
+
 Updated 24 December 2026, after the 4.1 release.
 
 | Item | Value |

@@ -1,5 +1,37 @@
 # Test results
 
+## 4.2 voice chat, 28 December 2026
+
+**No real device was used.** Emulator: Android 14 on a GitHub runner. Sound: synthetic speech, clicks, fan, game and echo.
+
+| Check | Result |
+| --- | --- |
+| Unit tests, release lint, release compile with SDK 37, unsigned packaging | Passed |
+| Sound processing | 44 of 44 passed |
+| Two real voice engines: connect, both directions, push-to-talk, recover, stop | Passed. Connects in 0.05 to 0.2 s, recovers in 1.2 s |
+| 40 starts and stops | No extra threads, 0.05 MB growth |
+| Microphone stays closed until a player can hear it, 50 quick mutes | Passed |
+| Existing Friends, room and screen tests, 41 database tests | Passed |
+
+Sound processing on synthetic sound: about 950 button clicks at four loudness levels, none sent. 95% or more of quiet and loud
+speech kept. Simulated echo of voice at 16 combinations of loudness and delay: 0 to 5% sent. Game sound with dialogue: under 2%
+sent, against 93 to 100% without the guard (except the quietest case, where neither sent any). Talking over a game stays 82% to
+99% intact, both players at once about 87%.
+
+Cost to the game (latency lab, three rounds each, both players' voices on one machine):
+
+| | Voice off | Voice on |
+| --- | --- | --- |
+| Buttons, good Wi-Fi, median | 10.4 to 10.6 ms | 10.3 to 10.4 ms |
+| Buttons, 5% loss, presses over 100 ms | 2 of 720 | 3 of 720 |
+| Picture, good Wi-Fi, median | 44.8 to 47.0 ms, 30 fps | 45.2 to 48.0 ms, 30 fps |
+| Picture, weak upload, median | 71.9 to 86.3 ms | 72.9 to 76.3 ms |
+| CPU of one core, both players together | | about 13 to 16 points more |
+
+Voice delay on the emulator: median 124 to 144 ms with processing, Opus and receive buffer, **without** microphone, speaker and
+network. Shorter packets and smaller buffer settings made no reliable difference. Two earlier figures (112 ms and lower) came
+from a wrong test signal and do not count.
+
 ## RC1 checkpoint review, 22 December 2026
 
 The remote branch checkpoint `4e2f655` is five commits ahead of `32a4f69`; the intervening diff is documentation, release tooling, workflow and ignore changes only. Reviewed [GitHub Actions run 43](https://github.com/Aihoward/DroidLink/actions/runs/51183469481) for that checkpoint and [run 38](https://github.com/Aihoward/DroidLink/actions/runs/51083671027) for the original code commit.

@@ -1,5 +1,8 @@
 # Known issues
 
+Voice chat limits are listed in `development/v4.2/VOICE_CHAT.md`. The most important: no real-device test yet, the delay goal
+of 150 ms is probably missed, and joiners do not hear each other with 3 or 4 players.
+
 ## Blocks release
 
 1. **Friends has not been used on live Firebase yet.** Sign-in and rules were set up on 22 December 2026. The full

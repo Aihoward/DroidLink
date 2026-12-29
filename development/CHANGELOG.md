@@ -1,5 +1,13 @@
 # Development changelog
 
+## 28 December 2026: 4.2-alpha1, voice chat
+
+- Two-way voice between host and joiners with its own engine, microphone service, panel, in-game chip and floating button.
+- RNNoise, speech gate, echo guard and levelling in `voice_dsp.c`, with a test bench in `tools/voice-dsp-tests`.
+- Rooms carry `PLAY_VERSION`, so 4.2 and 4.1 can play together.
+- Game capture excludes DroidLink's own sound.
+- The latency lab can compare voice off and on. No server, database rule or signing change.
+
 ## 22 December 2026: RC1 testing handoff
 
 - Reviewed the active takeover branch at `4e2f655` and both the last code CI run 38 and newer run 43. All three jobs succeeded, including release packaging/checker in run 43. No app-code changes since `32a4f69`.
