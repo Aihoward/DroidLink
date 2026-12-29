@@ -19,7 +19,7 @@ class TestTone(private val hz: Double) : VoiceInput {
         if (next == 0L || now - next > 50_000_000L) next = now
         next += 10_000_000L
         ((next - now) / 1_000_000L).takeIf { it > 0 }?.let(Thread::sleep)
-        target.clear()
+        target.clear(); target.order(java.nio.ByteOrder.nativeOrder())
         for (i in 0 until bytes / 2) { t++; target.putShort((if (on) sin(2 * PI * hz * t / 48_000) * 9_000 else 0.0).toInt().toShort()) }
         reads++
         return true
