@@ -37,6 +37,20 @@ lab() {
 SECS="${SECS:-40}"
 
 lab video "-e name warm-up -e seconds 15"
+if [ "${LAB:-}" = voice ]; then
+  # Does voice chat slow the game down? Both players' voices run on this one machine, twice the real load.
+  for round in 1 2 3; do for voice in off on; do
+    loss delay 10ms 2ms
+    lab buttons "-e name good-wifi -e seed $round -e probe on -e voice $voice -e seconds 40"
+    loss delay 15ms 3ms loss 5%
+    lab buttons "-e name 5%-loss -e seed $round -e probe on -e voice $voice -e seconds 40"
+    loss delay 10ms 2ms; shape delay 10ms 2ms rate 20mbit limit 300
+    lab video "-e name good-wifi -e guard on -e voice $voice -e seconds 30"
+    shape delay 10ms 2ms rate 2500kbit limit 300
+    lab video "-e name weak-uplink -e guard on -e voice $voice -e seconds 30"
+  done; done
+  exit $result
+fi
 for round in 1 2 3; do
   for guard in off on; do
     shape delay 10ms 2ms rate 2500kbit limit 300

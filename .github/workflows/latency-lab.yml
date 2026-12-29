@@ -4,7 +4,7 @@ name: Latency lab
 # Nothing here is uploaded or published.
 on:
   push:
-    branches: ['feat/v4.1-takeover']
+    branches: ['feat/v4.1-takeover', 'feat/v4.2-voice-chat']
     paths:
       - 'tools/latency-lab.sh'
       - '.github/workflows/latency-lab.yml'
@@ -62,4 +62,4 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash tools/latency-lab.sh
+          script: LAB=${{ github.ref_name == 'feat/v4.2-voice-chat' && 'voice' || '' }} bash tools/latency-lab.sh

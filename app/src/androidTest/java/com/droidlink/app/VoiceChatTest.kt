@@ -12,8 +12,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.nio.ByteBuffer
-import kotlin.math.PI
-import kotlin.math.sin
 
 /**
  * Two real voice engines on one device with real WebRTC, Opus and encryption over a local connection. The microphone is
@@ -25,33 +23,6 @@ class VoiceChatTest {
     private val context = instrumentation.targetContext
     private fun result(text: String) = Log.i("VoiceChatTest", "VOICE_RESULT $text")
 
-    private class Tone(private val hz: Double) : VoiceInput {
-        @Volatile var on = true
-        @Volatile var reads = 0
-        private var t = 0
-        private var next = 0L
-        override fun read(target: ByteBuffer, bytes: Int): Boolean {
-            val now = SystemClock.elapsedRealtimeNanos()
-            if (next == 0L || now - next > 50_000_000L) next = now
-            next += 10_000_000L
-            ((next - now) / 1_000_000L).takeIf { it > 0 }?.let(Thread::sleep)
-            target.clear()
-            for (i in 0 until bytes / 2) { t++; target.putShort((if (on) sin(2 * PI * hz * t / 48_000) * 9_000 else 0.0).toInt().toShort()) }
-            reads++
-            return true
-        }
-    }
-
-    private inner class Side(val offers: Boolean, val tone: Tone, val dsp: VoiceDsp?, val handler: Handler) {
-        lateinit var other: Side
-        @Volatile var heard = -100f
-        @Volatile var heardAt = 0L
-        val engine = VoiceEngine(context, tone, dsp, softwareEcho = !offers) { handler.post(it) } // The canceller treats a constant test tone as echo, so the measured side runs without it.
-        val media: VoiceEngine.PeerMedia = engine.media({ link }, ::send) { heard = it; if (it > -40f) heardAt = SystemClock.elapsedRealtime() }
-        val link: VoiceLink = VoiceLink(offers, ::send, media, { delay, action -> handler.postDelayed(action, delay) }) {}
-        fun send(text: String) { handler.post { VoiceSignal.decode(text)?.let(other.link::onSignal) ?: error("Rejected own signal ${text.take(40)}") } }
-    }
-
     private fun waitFor(what: String, ms: Long = 15_000, condition: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + ms
         while (!condition()) { if (SystemClock.elapsedRealtime() > end) fail("Timed out: $what"); Thread.sleep(5) }
@@ -60,7 +31,7 @@ class VoiceChatTest {
     @Test fun voiceTravelsBothWaysAndRecovers() {
         val thread = HandlerThread("voice-test").also { it.start() }; val handler = Handler(thread.looper)
         val dsp = VoiceDsp().also { it.configure(VoiceSettings(mode = VoiceMode.PUSH_TO_TALK, noise = NoiseLevel.OFF, autoGain = false), held = true, guard = false) }
-        val host = Side(true, Tone(440.0), dsp, handler); val joiner = Side(false, Tone(700.0), null, handler)
+        val host = VoiceSide(true, TestTone(440.0), dsp, handler); val joiner = VoiceSide(false, TestTone(700.0), null, handler)
         host.other = joiner; joiner.other = host
         val before = SystemClock.elapsedRealtime()
         handler.post { listOf(host, joiner).forEach { it.link.setLocal(VoiceSignal.State(true, false, false)) } }
@@ -103,7 +74,7 @@ class VoiceChatTest {
 
     @Test fun startingAndStoppingManyTimesLeavesNothingBehind() {
         fun cycle() {
-            val dsp = VoiceDsp(); val engine = VoiceEngine(context, Tone(440.0), dsp, false) {}
+            val dsp = VoiceDsp(); val engine = VoiceEngine(context, TestTone(440.0), dsp, false) {}
             engine.dispose(); dsp.release()
         }
         repeat(3) { cycle() }; Thread.sleep(500)

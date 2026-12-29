@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class LatencyLabTest {
     private val args = InstrumentationRegistry.getArguments()
     private val lab get() = args.getString("lab")
+    private val voiceOn get() = args.getString("voice") == "on"
+    private fun cpuPercent(sinceCpu: Long, sinceMs: Long) = (android.os.Process.getElapsedCpuTime() - sinceCpu) * 100.0 / (SystemClock.elapsedRealtime() - sinceMs)
     private val seconds get() = args.getString("seconds")?.toInt() ?: 30
 
     private class Link(trials: String) {
@@ -143,7 +145,8 @@ class LatencyLabTest {
             link.connect(); limit(ceiling)
             link.host.setBitrate(150_000, 3_500_000, ceiling)
             // The script now sends everything addressed to the joiner through the weak link.
-            Log.i("LatencyLab", "LAB_PORT ${link.joinerPorts.joinToString(" ")}")
+            val voice = if (voiceOn) VoicePair().also { it.bitrate(16_000) } else null // the app lowers voice on a weak connection
+            Log.i("LatencyLab", "LAB_PORT ${(link.joinerPorts + voice?.joiner?.ports.orEmpty()).joinToString(" ")}")
             SystemClock.sleep(6_000)
             val guard = HostLinkGuard()
             val rtts = CopyOnWriteArrayList<Double>(); val rates = CopyOnWriteArrayList<Double>(); val caps = CopyOnWriteArrayList<String>()
@@ -166,6 +169,7 @@ class LatencyLabTest {
                 for (c in 0 until b.dataU.capacity()) { b.dataU.put(c, 128.toByte()); b.dataV.put(c, 128.toByte()) }
             } }
             val total = (seconds + 8) * fps
+            val cpu = android.os.Process.getElapsedCpuTime(); val cpuAt = SystemClock.elapsedRealtime()
             val start = SystemClock.elapsedRealtimeNanos()
             for (n in 0 until total) {
                 val wait = start + n * 1_000_000_000L / fps - SystemClock.elapsedRealtimeNanos()
@@ -184,7 +188,8 @@ class LatencyLabTest {
             }
             SystemClock.sleep(1_500)
             pictures.forEach { it.release() }
-            Log.i("LatencyLab", "LAB_RESULT video ${args.getString("name")} guard=$guardOn delayMs[${summary(delays)}] shownFps=%.1f mbps=%.2f rttMs[${summary(rtts)}] caps=${caps.joinToString("/")}"
+            val cpuUsed = cpuPercent(cpu, cpuAt); voice?.close()
+            Log.i("LatencyLab", "LAB_RESULT video ${args.getString("name")} guard=$guardOn voice=$voiceOn cpuPercent=${cpuUsed.toInt()} delayMs[${summary(delays)}] shownFps=%.1f mbps=%.2f rttMs[${summary(rtts)}] caps=${caps.joinToString("/")}"
                 .format(received.get().toDouble() / seconds, rates.average()))
             assertTrue("No pictures arrived", received.get() > 30)
             assertTrue("The picture was too simple to load the link", rates.average() > .5)
@@ -230,6 +235,8 @@ class LatencyLabTest {
                 worstPause.accumulateAndGet((t - last).toInt(), ::maxOf); last = t } }.apply { start() }
             val random = java.util.Random(args.getString("seed")?.toLong() ?: 11L)
             val presses = seconds * 6
+            val voice = if (voiceOn) VoicePair() else null
+            val cpu = android.os.Process.getElapsedCpuTime(); val cpuAt = SystemClock.elapsedRealtime()
             for (n in 1..presses) {
                 handler.post { sent[n] = SystemClock.elapsedRealtimeNanos(); send(keys, "KEY|$n"); if (probeOn) probe.buttonSent() }
                 SystemClock.sleep(90L + random.nextInt(150))
@@ -237,7 +244,8 @@ class LatencyLabTest {
             SystemClock.sleep(3_000)
             handler.post { heartbeat.stop(); probe.stop() }
             ticking.set(false); ticker.join()
-            Log.i("LatencyLab", "LAB_RESULT buttons ${args.getString("name")} probe=$probeOn delayMs[${summary(delays)}] over100ms=${delays.count { it > 100 }} lostForever=${presses - delays.size} machinePauseMs=$worstPause")
+            val cpuUsed = cpuPercent(cpu, cpuAt); voice?.close()
+            Log.i("LatencyLab", "LAB_RESULT buttons ${args.getString("name")} probe=$probeOn voice=$voiceOn cpuPercent=${cpuUsed.toInt()} delayMs[${summary(delays)}] over100ms=${delays.count { it > 100 }} lostForever=${presses - delays.size} machinePauseMs=$worstPause")
             assertEquals("Every press must arrive", presses, delays.size)
         } finally { app.quitSafely(); link.close() }
     }
