@@ -46,7 +46,7 @@ class VoiceChatTest {
         lateinit var other: Side
         @Volatile var heard = -100f
         @Volatile var heardAt = 0L
-        val engine = VoiceEngine(context, tone, dsp, softwareEcho = true) { handler.post(it) }
+        val engine = VoiceEngine(context, tone, dsp, softwareEcho = !offers) { handler.post(it) } // The canceller treats a constant test tone as echo, so the measured side runs without it.
         val media: VoiceEngine.PeerMedia = engine.media({ link }, ::send) { heard = it; if (it > -40f) heardAt = SystemClock.elapsedRealtime() }
         val link: VoiceLink = VoiceLink(offers, ::send, media, { delay, action -> handler.postDelayed(action, delay) }) {}
         fun send(text: String) { handler.post { VoiceSignal.decode(text)?.let(other.link::onSignal) ?: error("Rejected own signal ${text.take(40)}") } }
