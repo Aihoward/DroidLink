@@ -358,9 +358,9 @@ class MainActivity : ComponentActivity() {
             failJoinAndRelease("$reason - retry the session")
             return
         }
-        val previousSlot = remoteSlotAssignment?.playerSlot
+        val previousSeat = remoteSlotAssignment
         val previousOffer = lastJoinOffer
-        Log.w(TAG, "JOIN_RECOVERY: reason=$reason automatic=$automatic slot=$previousSlot")
+        Log.w(TAG, "JOIN_RECOVERY: reason=$reason automatic=$automatic slot=${previousSeat?.playerSlot}")
         cleanupSession(deleteHostRoom = false, recovering = true)
         keepVoice = true
         sessionStarting = true
@@ -369,7 +369,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.postDelayed({
             if (mode != "client" || generation != sessionGeneration) return@postDelayed
             sessionStarting = false
-            startJoin(room, recovery = true, oldSlot = previousSlot, oldOffer = previousOffer)
+            startJoin(room, recovery = true, oldSeat = previousSeat, oldOffer = previousOffer)
         }, VideoRecoveryPolicy.AUTO_REJOIN_DELAY_MS)
     }
 
@@ -1012,12 +1012,16 @@ class MainActivity : ComponentActivity() {
         val virtualReady = controllerBackend.status == ControllerBackendStatus.VIRTUAL_GAMEPAD_ACTIVE
         Box(Modifier.fillMaxSize().background(Color(0xD9000000)).windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
             Column(Modifier.widthIn(max = 430.dp).fillMaxWidth().padding(24.dp).background(panelBlack, RoundedCornerShape(18.dp)).border(1.dp, neonGreen, RoundedCornerShape(18.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("PLAYER ${if (host) hostConnectedSlots.minOrNull() ?: 2 else remoteSlotAssignment?.playerSlot ?: 2} READY", color = Color.White, fontWeight = FontWeight.Black, fontSize = 24.sp, letterSpacing = 2.sp)
+                Text(if (host) RemotePlayerSlots.readyTitle(hostConnectedSlots) else "PLAYER ${remoteSlotAssignment?.playerSlot ?: 2} READY", color = Color.White, fontWeight = FontWeight.Black, fontSize = 24.sp, letterSpacing = 2.sp)
                 ReadinessLine("VIDEO", if (videoReady) "READY" else "CHECKING", videoReady)
                 ReadinessLine("AUDIO", if (audioReady) "READY" else if (audioStatus.contains("unavailable", true) || audioStatus.contains("denied", true)) "UNAVAILABLE" else "CHECKING", audioReady)
                 ReadinessLine("LOCAL CONTROLLER", if (localPhysicalControllerAvailable) "READY" else "NOT DETECTED", localPhysicalControllerAvailable)
                 ReadinessLine("CONTROLLER LINK", if (transportReady) "READY" else "CHECKING", transportReady)
-                if (host && hostConnectedSlots.isNotEmpty()) ReadinessLine("REMOTE GAMEPAD", if (virtualReady) "READY" else "UNAVAILABLE", virtualReady)
+                // One line per player, with the name to pick in the emulator's controller settings.
+                if (host) hostConnectedSlots.sorted().forEach { slot ->
+                    val ready = controllerBackends[slot]?.status == ControllerBackendStatus.VIRTUAL_GAMEPAD_ACTIVE
+                    ReadinessLine("P$slot ${hostDisplayNames[slot].orEmpty()}".trim(), if (ready) RemotePlayerSlots.controllerDeviceName(slot) else "GAMEPAD UNAVAILABLE", ready)
+                }
                 ReadinessLine("CONNECTION", connectionQuality(), betaDiagnostics.connectionState == "CONNECTED")
                 ReadinessLine("PING", betaDiagnostics.rttMs?.let { "${it.toInt()} ms" } ?: "CHECKING", betaDiagnostics.rttMs != null)
                 val recentLoss = betaDiagnostics.recentPacketLossPercent
@@ -1659,6 +1663,12 @@ class MainActivity : ComponentActivity() {
                 { claim -> runOnUiThread {
                     val slot = claim.playerSlot
                     if (!isCurrentSession(generation, code)) return@runOnUiThread staleSessionCallback("P$slot claim joined", generation)
+                    // Our own mark on the seat of a player whose signaling dropped. That player has not returned yet.
+                    if (claim.held) {
+                        // The player may have left while the mark was on its way.
+                        if (hostUnclaimedPeers[slot] != claim.joinerId) firebase.releaseHeldSeat(code, slot, claim.joinerId)
+                        return@runOnUiThread
+                    }
                     if (ClaimLossPolicy.replaced(hostUnclaimedPeers.remove(slot), claim.joinerId)) {
                         cleanupHostRemoteSlot(slot, code, generation, "seat taken by another player", rebuild = true)
                     }
@@ -1672,10 +1682,13 @@ class MainActivity : ComponentActivity() {
                 { claim -> runOnUiThread {
                     val slot = claim.playerSlot
                     if (!isCurrentSession(generation, code)) return@runOnUiThread staleSessionCallback("P$slot claim left", generation)
+                    // We gave this seat up ourselves, and its cleanup has already run.
+                    if (claim.held && slot !in hostUnclaimedPeers) return@runOnUiThread
                     if (ClaimLossPolicy.keepPeer(hostPeerStates[slot]?.name, slot in hostControlsClosed)) {
                         // Do not cut off working video. A real exit closes the DataChannel at once,
                         // a crash runs out the normal grace, and a new player replaces the seat.
                         hostUnclaimedPeers[slot] = claim.joinerId
+                        firebase.holdSeat(code, claim, localParticipantMetadata())
                         Log.w(TAG, "P$slot CLAIM_LOST_PEER_KEPT: state=${hostPeerStates[slot]}")
                         return@runOnUiThread
                     }
@@ -1848,7 +1861,8 @@ class MainActivity : ComponentActivity() {
         voice?.detach(slot)
         Log.d(TAG, "P$slot isolated cleanup started: reason=$reason")
         hostControlsClosed -= slot
-        if (hostUnclaimedPeers.remove(slot) != null) {
+        hostUnclaimedPeers.remove(slot)?.let { joinerId ->
+            firebase.releaseHeldSeat(code, slot, joinerId)
             hostClaimedSlots = hostClaimedSlots - slot
             hostDisplayNames = hostDisplayNames - slot
         }
@@ -1966,7 +1980,7 @@ class MainActivity : ComponentActivity() {
     private fun hostSlotOwner(slot: Int, generation: Long) = "host-P$slot-$generation"
     private fun joinSlotOwner(assignment: RemoteSlotAssignment, generation: Long) = "join-P${assignment.playerSlot}-${assignment.joinerId}-$generation"
 
-    private fun startJoin(code: String, recovery: Boolean = false, oldSlot: Int? = null, oldOffer: String? = null, invite: FriendInvite? = null) {
+    private fun startJoin(code: String, recovery: Boolean = false, oldSeat: RemoteSlotAssignment? = null, oldOffer: String? = null, invite: FriendInvite? = null) {
         if (code.length != 6) { clientStatus = "Enter a 6-digit room code"; return }
         if (sessionStarting) return
         cleanupSession(deleteHostRoom = true)
@@ -1991,14 +2005,14 @@ class MainActivity : ComponentActivity() {
                 if (isCurrentSession(generation, code) && remoteSlotAssignment == assignment) {
                     // A released slot may still contain the old SDP while the host
                     // rebuilds it. Never apply that offer to a brand-new peer.
-                    if (recovery && assignment.playerSlot == oldSlot && offer == oldOffer) return@listenForOffer
+                    if (recovery && assignment.playerSlot == oldSeat?.playerSlot && offer == oldOffer) return@listenForOffer
                     lastJoinOffer = offer
                     if (clientRtc.hasPeerConnection()) applyJoinRestartOffer(code, offer, assignment, generation)
                     else prepareJoinPeer(code, offer, assignment, generation)
                 }
                 else staleSessionCallback("P${assignment.playerSlot} offer", generation)
             }, { error -> if (isCurrentSession(generation, code)) transitionJoinFailure("Offer load failed: $error") })
-        }, { if (isCurrentSession(generation, code)) transitionJoinFailure("Join failed: $it") else staleSessionCallback("join failure", generation) }, invite = invite, recovery = recovery)
+        }, { if (isCurrentSession(generation, code)) transitionJoinFailure("Join failed: $it") else staleSessionCallback("join failure", generation) }, invite = invite, recovery = recovery, previous = oldSeat)
     }
 
     private fun prepareJoinPeer(code: String, offer: String, assignment: RemoteSlotAssignment, generation: Long) {

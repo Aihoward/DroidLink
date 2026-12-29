@@ -107,45 +107,87 @@ class FriendsRoomTest {
         }
     }
 
-    /**
-     * The owner's three-player report. The first player's signaling drops while the host still has their
-     * working connection, and somebody else joins in that moment.
-     */
-    @Test fun aNewPlayerNeverSharesTheSeatOfOneWhoIsStillPlaying() = runBlocking {
+    /** A room with a host and three players, each on their own connection. */
+    private suspend fun threePlayers(test: suspend (code: String, host: FirebaseRoomManager, players: List<Pair<FirebaseRoomManager,FirebaseDatabase>>, seat: Watch) -> Unit) =
         withContext(Dispatchers.Main) {
             check(BuildConfig.FRIENDS_LOCAL && FirebaseApp.getInstance().options.projectId == "demo-droidlink")
             val context = InstrumentationRegistry.getInstrumentation().targetContext
-            val apps = List(2) { FirebaseApp.initializeApp(context,FirebaseApp.getInstance().options,"player-$it-"+UUID.randomUUID()) }
-            val databases = apps.map { FirebaseDatabase.getInstance(it).apply { useEmulator("127.0.0.1",9000) } }
-            val metadata = MultiplayerParticipantMetadata("4.1",1,"Guest")
-            val host = FirebaseRoomManager()
-            val first = FirebaseRoomManager(databases[0])
-            val second = FirebaseRoomManager(databases[1])
-            suspend fun FirebaseRoomManager.join(code: String): RemoteSlotAssignment {
-                val next = CompletableDeferred<RemoteSlotAssignment>()
-                claimRemoteSlot(code,UUID.randomUUID().toString(),metadata,{next.complete(it)},{next.completeExceptionally(Exception(it))})
-                return withTimeout(8_000) { next.await() }
+            val apps = List(3) { FirebaseApp.initializeApp(context,FirebaseApp.getInstance().options,"player-$it-"+UUID.randomUUID()) }
+            val players = apps.map { app ->
+                val database = FirebaseDatabase.getInstance(app).apply { useEmulator("127.0.0.1",9000) }
+                FirebaseRoomManager(database) to database
             }
+            val host = FirebaseRoomManager()
             val created = CompletableDeferred<String>()
-            host.createRoom(metadata,{created.complete(it)},{created.completeExceptionally(Exception(it))})
+            host.createRoom(guest,{created.complete(it)},{created.completeExceptionally(Exception(it))})
             val code = withTimeout(8_000) { created.await() }
-            val claims = DroidLinkFirebase.database.getReference("rooms/$code/claims")
-            val seat = Watch(claims.child("2/joinerId"))
-            try {
-                val one = first.join(code)
-                assertEquals(2,one.playerSlot)
-                // What a connected player leaves in the room.
-                DroidLinkFirebase.database.getReference("rooms/$code/slots/2/answer").setValue("v=0").await()
-                eventually("first player seated") { seat.seen.lastOrNull() == one.joinerId }
-                databases[0].goOffline()
-                eventually("first player's claim dropped") { null in seat.seen.dropWhile { it == null } }
-                assertEquals("Seat of the second player",3,second.join(code).playerSlot)
-            } finally {
-                databases[0].goOnline()
+            val seat = Watch(DroidLinkFirebase.database.getReference("rooms/$code/claims/2"))
+            try { test(code,host,players,seat) } finally {
+                players.forEach { it.second.goOnline() }
                 seat.close()
+                host.stopListening()
                 host.deleteRoom(code)
                 apps.forEach { it.delete() }
             }
+        }
+
+    private val guest = MultiplayerParticipantMetadata("4.1",1,"Guest")
+
+    private suspend fun FirebaseRoomManager.join(code: String, previous: RemoteSlotAssignment? = null): RemoteSlotAssignment {
+        val next = CompletableDeferred<RemoteSlotAssignment>()
+        claimRemoteSlot(code,UUID.randomUUID().toString(),guest,{next.complete(it)},{next.completeExceptionally(Exception(it))},previous=previous)
+        return withTimeout(8_000) { next.await() }
+    }
+
+    /**
+     * The first player's signaling drops while the host still has their working connection, and others join in
+     * that moment, before the host could react.
+     */
+    @Test fun aNewPlayerNeverSharesTheSeatOfOneWhoIsStillPlaying() = runBlocking {
+        threePlayers { code, _, players, seat ->
+            val one = players[0].first.join(code)
+            assertEquals(2,one.playerSlot)
+            // What a connected player leaves in the room.
+            DroidLinkFirebase.database.getReference("rooms/$code/slots/2/answer").setValue("v=0").await()
+            eventually("first player seated") { seat.seen.lastOrNull() != null }
+            players[0].second.goOffline()
+            eventually("first player's claim dropped") { null in seat.seen.dropWhile { it == null } }
+            assertEquals("Second player",3,players[1].first.join(code).playerSlot)
+            assertEquals("Third player",4,players[2].first.join(code).playerSlot)
+        }
+    }
+
+    /** The host puts the claim back, which also protects the seat from players on older versions. */
+    @Test fun theHostHoldsASeatUntilItsPlayerReturns() = runBlocking {
+        threePlayers { code, host, players, seat ->
+            val claims = mutableListOf<RemoteParticipantClaim>()
+            host.listenForRemoteClaims(code,"test",{ claims += it },{ if (!it.held) host.holdSeat(code,it,guest) },{ error(it) })
+            val one = players[0].first.join(code)
+            players[0].first.keepClaim(code,one,guest)
+            eventually("first player seated") { claims.any { it.joinerId == one.joinerId } }
+            delay(1_000)
+            players[0].second.goOffline()
+            eventually("seat held") { claims.last().held }
+            assertEquals(one.joinerId,claims.last().joinerId)
+            assertEquals("Second player",3,players[1].first.join(code).playerSlot)
+            players[0].second.goOnline()
+            eventually("first player back in the same seat") { claims.last { it.playerSlot == 2 }.let { !it.held && it.joinerId == one.joinerId } }
+            assertEquals("Third player",4,players[2].first.join(code).playerSlot)
+
+            // The connection is rebuilt under a new session while the host still holds the old one.
+            players[0].second.goOffline()
+            eventually("held again") { claims.last { it.playerSlot == 2 }.held }
+            players[0].second.goOnline()
+            val back = players[0].first.join(code,previous=one)
+            assertEquals("Same number after a rebuild",2,back.playerSlot)
+            assertNotEquals(one.joinerId,back.joinerId)
+
+            // A held seat is given back only for the player it was held for.
+            host.releaseHeldSeat(code,2,one.joinerId)
+            delay(1_500)
+            assertNotNull("The returned player keeps the seat",seat.seen.last())
+            host.releaseHeldSeat(code,2,back.joinerId)
+            eventually("seat free") { seat.seen.last() == null }
         }
     }
 

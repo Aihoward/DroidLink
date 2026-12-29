@@ -101,4 +101,28 @@ class RemotePlayerSlotsTest {
         assertFalse(RemotePlayerSlots.packetMatches(4, 3))
         assertFalse(RemotePlayerSlots.packetMatches(3, 4))
     }
+
+    @Test fun aSeatStillInUseIsNotGivenAwayWhileAnotherIsFree() {
+        assertEquals(3, RemotePlayerSlots.seatFor("new", emptyMap(), setOf(2)))
+        assertEquals(4, RemotePlayerSlots.seatFor("new", mapOf(3 to "p3"), setOf(2, 3)))
+        assertEquals(2, RemotePlayerSlots.seatFor("new", emptyMap(), emptySet()))
+        // A leftover answer must never make a room with a free seat look full.
+        assertEquals(2, RemotePlayerSlots.seatFor("new", mapOf(3 to "p3", 4 to "p4"), setOf(2)))
+        assertNull(RemotePlayerSlots.seatFor("new", mapOf(2 to "p2", 3 to "p3", 4 to "p4"), emptySet()))
+        assertNull(RemotePlayerSlots.seatFor("", emptyMap(), emptySet()))
+    }
+
+    @Test fun aReturningPlayerGetsTheSameSeat() {
+        val mine = RemoteSlotAssignment(3, "old")
+        assertEquals(3, RemotePlayerSlots.seatFor("new", mapOf(2 to "p2", 3 to "old"), setOf(3), mine))
+        assertEquals(3, RemotePlayerSlots.seatFor("new", mapOf(2 to "p2"), setOf(3), mine))
+        // Somebody else sits there now.
+        assertEquals(4, RemotePlayerSlots.seatFor("new", mapOf(2 to "p2", 3 to "other"), emptySet(), mine))
+    }
+
+    @Test fun readyTitleNamesEveryPlayer() {
+        assertEquals("PLAYER 2 READY", RemotePlayerSlots.readyTitle(setOf(2)))
+        assertEquals("PLAYER 3 READY", RemotePlayerSlots.readyTitle(setOf(3)))
+        assertEquals("PLAYERS 2, 3, 4 READY", RemotePlayerSlots.readyTitle(setOf(4, 2, 3)))
+    }
 }

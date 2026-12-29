@@ -7,7 +7,7 @@ import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 
 data class RemoteSlotAssignment(val playerSlot: Int, val joinerId: String)
-data class RemoteParticipantClaim(val playerSlot: Int, val joinerId: String, val displayName: String)
+data class RemoteParticipantClaim(val playerSlot: Int, val joinerId: String, val displayName: String, val held: Boolean = false)
 
 class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFirebase.database) {
     companion object {
@@ -64,16 +64,16 @@ class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFire
         })
     }
 
-    fun claimRemoteSlot(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata, onSuccess: (RemoteSlotAssignment) -> Unit, onError: (String) -> Unit, invite: FriendInvite? = null, recovery: Boolean = false) {
+    fun claimRemoteSlot(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata, onSuccess: (RemoteSlotAssignment) -> Unit, onError: (String) -> Unit, invite: FriendInvite? = null, recovery: Boolean = false, previous: RemoteSlotAssignment? = null) {
         if (!SessionSecurityPolicy.validRoomCode(code) || joinerId.isBlank() || !SessionSecurityPolicy.validParticipantMetadata(metadata)) {
             return onError("Invalid join request")
         }
         if (FriendPolicy.protectedCode(code)) return protectedAdmission.claim(code,joinerId,metadata,invite,recovery,onSuccess,onError)
         if (invite != null) return onError("Invalid private invitation")
-        claimGuest(code,joinerId,metadata,onSuccess,onError)
+        claimGuest(code,joinerId,metadata,previous,onSuccess,onError)
     }
 
-    private fun claimGuest(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata,
+    private fun claimGuest(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata, previous: RemoteSlotAssignment?,
                            onSuccess: (RemoteSlotAssignment) -> Unit, onError: (String) -> Unit) {
         rooms.child(code).get().addOnSuccessListener { room ->
             if (!room.exists()) return@addOnSuccessListener onError("Room not found")
@@ -92,11 +92,14 @@ class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFire
                 Log.w(TAG, "MULTIPLAYER_VERSION_REJECTED: reason=$compatibility")
                 return@addOnSuccessListener onError("Version Mismatch")
             }
-            claimAvailableSlot(code, joinerId, metadata, onSuccess, onError)
+            // The host clears a seat's signaling when its player is gone. An answer without a claim therefore
+            // belongs to somebody who is still playing and only lost the signaling connection.
+            val inUse = RemotePlayerSlots.activeRemoteSlots.filterTo(mutableSetOf()) { room.child("slots/$it/answer").exists() }
+            claimAvailableSlot(code, joinerId, metadata, inUse, previous, onSuccess, onError)
         }.addOnFailureListener { onError(it.message ?: "Firebase lookup failed") }
     }
 
-    private fun claimAvailableSlot(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata, onSuccess: (RemoteSlotAssignment) -> Unit, onError: (String) -> Unit) {
+    private fun claimAvailableSlot(code: String, joinerId: String, metadata: MultiplayerParticipantMetadata, inUse: Set<Int>, previous: RemoteSlotAssignment?, onSuccess: (RemoteSlotAssignment) -> Unit, onError: (String) -> Unit) {
         val claims = rooms.child(code).child("claims")
         var assignedSlot: Int? = null
         var retainedExistingAssignment = false
@@ -110,7 +113,7 @@ class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFire
                         if (claim.value != null) put(slot, claim.child("joinerId").getValue(String::class.java))
                     }
                 }
-                val slot = RemotePlayerSlots.authoritativeSlotFor(joinerId, claimedBySlot) ?: return Transaction.abort()
+                val slot = RemotePlayerSlots.seatFor(joinerId, claimedBySlot, inUse, previous) ?: return Transaction.abort()
                 retainedExistingAssignment = claimedBySlot[slot] == joinerId
                 if (!retainedExistingAssignment) {
                     data.child(slot.toString()).value = mapOf(
@@ -200,6 +203,7 @@ class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFire
                     "protocolVersion" to metadata.protocolVersion,
                     "displayName" to ProfilePolicy.normalizeDisplayName(metadata.displayName, "Player ${assignment.playerSlot}")
                 )
+                data.child("held").value = null
                 return Transaction.success(data)
             }
 
@@ -231,6 +235,38 @@ class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFire
                 else Log.d(TAG, "REMOTE_SLOT_RELEASED: slot=P${assignment.playerSlot} committed=$committed")
             }
         })
+    }
+
+    /**
+     * Host only. Puts back the claim of a player who is still connected, so nobody else is given the seat.
+     * The player's own restore clears the mark. Private rooms do not let the host write claims.
+     */
+    fun holdSeat(code: String, claim: RemoteParticipantClaim, metadata: MultiplayerParticipantMetadata) {
+        if (!SessionSecurityPolicy.validRoomCode(code) || FriendPolicy.protectedCode(code)) return
+        rooms.child(code).child("claims").child(claim.playerSlot.toString()).runTransaction(object : Transaction.Handler {
+            override fun doTransaction(data: MutableData): Transaction.Result {
+                if (data.value != null) return Transaction.abort()
+                data.value = mapOf(
+                    "joinerId" to claim.joinerId,
+                    "claimedAt" to System.currentTimeMillis(),
+                    "appVersion" to metadata.appVersion,
+                    "protocolVersion" to metadata.protocolVersion,
+                    "displayName" to claim.displayName,
+                    "held" to true
+                )
+                return Transaction.success(data)
+            }
+
+            override fun onComplete(error: DatabaseError?, committed: Boolean, snapshot: DataSnapshot?) {
+                Log.w(TAG, "P${claim.playerSlot} SEAT_HELD: committed=$committed error=${error?.message}")
+            }
+        }, false)
+    }
+
+    /** Host only. The player did not come back, so the seat is free again. */
+    fun releaseHeldSeat(code: String, slot: Int, joinerId: String) {
+        if (FriendPolicy.protectedCode(code)) return
+        releaseRemoteSlot(code, RemoteSlotAssignment(slot, joinerId))
     }
 
     fun listenForRemoteClaims(code: String, owner: String, onJoined: (RemoteParticipantClaim) -> Unit, onLeft: (RemoteParticipantClaim) -> Unit, onError: (String) -> Unit) {
@@ -266,7 +302,7 @@ class FirebaseRoomManager(private val database: FirebaseDatabase = DroidLinkFire
                     snapshot.child("displayName").getValue(String::class.java),
                     "Player $slot"
                 )
-                return RemoteParticipantClaim(slot, joinerId, displayName)
+                return RemoteParticipantClaim(slot, joinerId, displayName, snapshot.child("held").value == true)
             }
         }
         query.addChildEventListener(listener)
