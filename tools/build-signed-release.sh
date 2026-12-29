@@ -11,8 +11,8 @@
 set -euo pipefail
 
 PKG="com.droidlink.app.stable"
-VERSION="4.2-alpha1"
-CODE="50"
+VERSION="4.2-alpha2"
+CODE="51"
 CERT="f1bf8d9b8fe6aec751e98d0f49dc697d12acb5edd464e56d9a1b47d95818f94a" # published 4.0 Stable
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/release-output"

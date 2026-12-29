@@ -23,7 +23,9 @@ data class VoiceSettings(
     val volume: Float = 1f,
     val pushToTalkKey: Int = 0,
     val bluetoothMic: Boolean = false,
-    val floatingButton: Boolean = false
+    val floatingButton: Boolean = false,
+    /** Voices stay louder than the game. */
+    val priority: Boolean = true
 ) {
     fun normalized() = copy(sensitivity = sensitivity.coerceIn(0, 100), volume = if (volume.isNaN()) 1f else volume.coerceIn(0f, MAX_VOLUME))
     companion object { const val MAX_VOLUME = 2f }
@@ -46,6 +48,7 @@ data class VoiceUi(
     val rttMs: Int? = null,
     val bufferMs: Int? = null,
     val concealedPercent: Float? = null,
+    val gameLowered: Boolean = false,
     val testing: Boolean = false,
     val inputDb: Float = -100f,
     val gateOpen: Boolean = false,

@@ -25,8 +25,8 @@ import java.nio.ByteOrder
  * creating or closing a connection can take many milliseconds and the main thread handles controller buttons.
  * Nothing is created until a player turns voice chat on or tests the microphone.
  */
-class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit) {
-    private inner class Peer(val id: Int, offers: Boolean, private val send: (String) -> Boolean) : VoiceMedia {
+class VoiceChatManager(context: Context, private val onGameVolume: (Float) -> Unit = {}, private val onChange: (VoiceUi) -> Unit) {
+    private inner class Peer(val id: Int, val offers: Boolean, private val send: (String) -> Boolean) : VoiceMedia {
         var media: VoiceEngine.PeerMedia? = null
         @Volatile var heardAt = 0L
         val link = VoiceLink(offers, { say(it) }, this, { delay, action -> handler.postDelayed({ guarded(action) }, delay) }, { peerChanged() })
@@ -51,6 +51,8 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
     @Volatile private var held = false
     @Volatile private var dsp: VoiceDsp? = null
     @Volatile private var gameVolumeDb = 0f
+    @Volatile private var chosenGame = 1f
+    @Volatile private var gameShare = 1f
 
     // Voice thread only.
     private val peers = sortedMapOf<Int, Peer>()
@@ -75,6 +77,9 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
     private var released = false
     private var tester: MicTest? = null
     private var published = VoiceUi()
+    private val hostVolume = HostVolume(app).also { runCatching { it.restore() } } // after a crash
+    private var talkedAt = 0L
+    private var wasConnected = false
 
     // ---- called by the screens -------------------------------------------------------------
 
@@ -108,7 +113,7 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
         if (thread.isInitialized()) run {
             if (enabled) Log.d(TAG, "VOICE_CHAT_OFF: $reason")
             enabled = false; muted = false; deafened = false; held = false; deviceEchoFailed = false
-            stopEngine(); update()
+            stopEngine(); givePriority(); update()
         }
     }
 
@@ -139,7 +144,7 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
         run {
             if (clean.mode != before.mode) held = false
             if (enabled && (clean.echo != before.echo || clean.bluetoothMic != before.bluetoothMic)) { deviceEchoFailed = false; restartEngine() }
-            configure(); applyOutput(); update()
+            configure(); givePriority(); applyOutput(); update()
         }
     }
 
@@ -147,7 +152,9 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
     fun buttonPressed() { dsp?.button() }
     /** Loudness of the game as this device plays it. Called on audio threads. */
     fun gamePlaying(levelDb: Float) { dsp?.playing(levelDb + gameVolumeDb) }
-    fun setGameVolume(volume: Float) { gameVolumeDb = VoicePolicy.volumeDb(volume) }
+    /** The volume the player chose. Voice priority takes its share off this. Main thread. */
+    fun setGameVolume(volume: Float) { chosenGame = volume; applyGameVolume() }
+    private fun applyGameVolume() { val now = chosenGame * gameShare; gameVolumeDb = VoicePolicy.volumeDb(now); onGameVolume(now) }
     fun gameQuality(constrained: Boolean) { if (thread.isInitialized()) run { gameConstrained = constrained } }
     /** Level updates cost redraws, so they run only while the voice panel is visible. */
     fun showMeter(show: Boolean) { if (show || thread.isInitialized()) run { meter = show; if (!show) stopTest(); schedule(); update() } }
@@ -159,8 +166,9 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
         if (!thread.isInitialized()) return
         microphone.silent = true
         run {
-            enabled = false; released = true
-            stopTest(); stopEngine()
+            enabled = false
+            stopTest(); stopEngine(); givePriority()
+            released = true
             peers.values.forEach { it.link.close() }; peers.clear()
             if (routesWatched) audio.unregisterAudioDeviceCallback(routes)
             handler.removeCallbacksAndMessages(null)
@@ -218,8 +226,25 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
 
     private fun configure() { dsp?.configure(settings, held, guard = !headphones) }
     private fun applyOutput() {
-        peers.values.forEach { it.media?.setOutput(settings.volume, audible = !deafened) }
+        peers.values.forEach { it.media?.setOutput(settings.volume * hostVolume.boost, audible = !deafened) }
     }
+    /** Host: lowers this device's media volume once. Joiner: moves the game's own volume a step closer to where it belongs. */
+    private fun givePriority() {
+        // Stays through short interruptions, so the game does not jump up and down on a bad connection.
+        wasConnected = enabled && (wasConnected || connected())
+        val active = wasConnected && settings.priority
+        val hosting = peers.values.any { it.offers }
+        val before = hostVolume.boost
+        runCatching { if (active && hosting) hostVolume.lower() else if (!active) hostVolume.restore() }
+            .onFailure { Log.w(TAG, "VOICE_PRIORITY_UNAVAILABLE: ${it.message}") } // some Do Not Disturb modes refuse volume changes
+        if (hostVolume.boost != before) applyOutput()
+        val now = SystemClock.elapsedRealtime()
+        if (published.speaking || published.peers.values.any { it.speaking }) talkedAt = now
+        val target = VoicePriority.gameShare(active && !hosting, connected = true, talking = now - talkedAt < VoicePriority.HOLD_MS)
+        val next = if (enabled) VoicePriority.step(gameShare, target) else 1f
+        if (next != gameShare) { gameShare = next; main.post { applyGameVolume() } }
+    }
+
     private fun peerChanged() { applyOutput(); update() }
 
     private fun connected() = peers.values.any { it.link.state == VoiceLinkState.CONNECTED }
@@ -316,6 +341,7 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
         if (ticks % 30 == 0) peers.values.forEach { peer ->
             peer.media?.let { it.refreshStats(); it.setBitrate(VoicePolicy.bitrateBps(gameConstrained, it.lossPercent, it.rttMs)) }
         }
+        givePriority()
         if (ticks % 300 == 0) dsp?.levels()?.let { // Levels only. Sound is never logged or stored.
             Log.d(TAG, "VOICE_HEALTH: mic=${published.mic} inputDb=${it.inputDb} couplingDb=${it.couplingDb} frames=${it.frames} processing=${dsp?.working} rttMs=${published.rttMs} bufferMs=${peers.values.map { p -> p.media?.bufferMs?.toInt() }} concealed=${peers.values.map { p -> p.media?.concealedPercent }} peers=${peers.mapValues { p -> p.value.link.state }}")
         }
@@ -341,6 +367,7 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
             // Shown only in the panel, and refreshed every three seconds.
             bufferMs = if (meter) peers.values.mapNotNull { it.media?.bufferMs }.maxOrNull()?.toInt() else null,
             concealedPercent = if (meter) peers.values.mapNotNull { it.media?.concealedPercent }.maxOrNull()?.toFloat() else null,
+            gameLowered = wasConnected && settings.priority,
             testing = tester != null,
             inputDb = if (meter && levels != null && (mic == MicState.LIVE || tester != null)) levels.inputDb else -100f,
             gateOpen = meter && levels?.open == true,
@@ -437,12 +464,14 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
     private fun load() = VoiceSettings().let { d ->
         VoiceSettings(stored("mode", d.mode), preferences.getInt("sensitivity", d.sensitivity), stored("noise", d.noise), stored("echo", d.echo),
             preferences.getBoolean("auto_gain", d.autoGain), preferences.getFloat("volume", d.volume), preferences.getInt("talk_key", d.pushToTalkKey),
-            preferences.getBoolean("bluetooth_mic", d.bluetoothMic), preferences.getBoolean("floating_button", d.floatingButton)).normalized()
+            preferences.getBoolean("bluetooth_mic", d.bluetoothMic), preferences.getBoolean("floating_button", d.floatingButton),
+            preferences.getBoolean("priority", d.priority)).normalized()
     }
     // Whether voice chat is on or muted is never saved. It always starts off.
     private fun save(s: VoiceSettings) = preferences.edit().putString("mode", s.mode.name).putInt("sensitivity", s.sensitivity)
         .putString("noise", s.noise.name).putString("echo", s.echo.name).putBoolean("auto_gain", s.autoGain).putFloat("volume", s.volume)
-        .putInt("talk_key", s.pushToTalkKey).putBoolean("bluetooth_mic", s.bluetoothMic).putBoolean("floating_button", s.floatingButton).apply()
+        .putInt("talk_key", s.pushToTalkKey).putBoolean("bluetooth_mic", s.bluetoothMic).putBoolean("floating_button", s.floatingButton)
+        .putBoolean("priority", s.priority).apply()
 
     companion object {
         private const val TAG = "DroidLink"

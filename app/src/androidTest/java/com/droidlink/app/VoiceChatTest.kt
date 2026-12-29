@@ -90,7 +90,7 @@ class VoiceChatTest {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         val states = java.util.concurrent.CopyOnWriteArrayList<VoiceUi>()
-        val manager = VoiceChatManager(context) { states += it; VoiceChatService.publish(it) }
+        val manager = VoiceChatManager(context, {}) { states += it; VoiceChatService.publish(it) }
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         val audio = context.getSystemService(AudioManager::class.java)
         try {
@@ -108,6 +108,23 @@ class VoiceChatTest {
             manager.disable("test"); waitFor("off") { !states.last().enabled && sent.last().startsWith("S|0") }
             assertTrue(audio.activeRecordingConfigurations.isEmpty())
         } finally { manager.release() }
+    }
+
+    @Test fun hostVolumeGoesDownAndComesBack() {
+        val audio = context.getSystemService(AudioManager::class.java); val music = AudioManager.STREAM_MUSIC
+        val original = audio.getStreamVolume(music); val full = audio.getStreamMaxVolume(music)
+        try {
+            audio.setStreamVolume(music, full, 0)
+            val volume = HostVolume(context); volume.lower(); val lowered = audio.getStreamVolume(music)
+            assertTrue("$full -> $lowered", lowered in 1 until full); assertTrue(volume.boost > 1f)
+            volume.lower(); assertEquals("lowered twice", lowered, audio.getStreamVolume(music))
+            volume.restore(); assertEquals(full, audio.getStreamVolume(music)); assertEquals(1f, volume.boost)
+            // Put back after a crash, by the next start of the app.
+            volume.lower(); HostVolume(context).restore(); assertEquals(full, audio.getStreamVolume(music))
+            // The player's own change wins.
+            HostVolume(context).run { lower(); audio.setStreamVolume(music, full - 1, 0); restore() }; assertEquals(full - 1, audio.getStreamVolume(music))
+            result("host_volume full=$full lowered=$lowered")
+        } finally { audio.setStreamVolume(music, original, 0) }
     }
 
     @Test fun microphoneTestOpensAndClosesTheMicrophone() {

@@ -87,6 +87,7 @@ class WebRtcManager(private val context: Context) {
     private var remoteGameAudioTrack: AudioTrack? = null
     @Volatile private var gameLevelListener: ((Float) -> Unit)? = null
     private var gameLevelSink: AudioTrackSink? = null
+    @Volatile private var gameAudioVolume = 1f
     private var localAudioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
     private var statsThread: HandlerThread? = null
@@ -317,6 +318,7 @@ class WebRtcManager(private val context: Context) {
         if (mediaTrack is AudioTrack) {
             mediaTrack.setEnabled(true)
             remoteGameAudioTrack = mediaTrack
+            if (gameAudioVolume != 1f) mediaTrack.setVolume(gameAudioVolume.toDouble()) // kept after a reconnect
             attachGameLevelSink()
             peer?.setAudioPlayout(true)
             Log.d(TAG, "GAME_AUDIO_REMOTE_TRACK_RECEIVED: callback=$callback id=${mediaTrack.id()}")
@@ -1321,8 +1323,8 @@ class WebRtcManager(private val context: Context) {
     }
 
     fun setGameAudioVolume(volume: Float) {
-        remoteGameAudioTrack?.setVolume(volume.coerceIn(0f, 1f).toDouble())
-        Log.d(TAG, "GAME_AUDIO_VOLUME: ${(volume.coerceIn(0f, 1f) * 100).toInt()}")
+        gameAudioVolume = volume.coerceIn(0f, 1f)
+        remoteGameAudioTrack?.setVolume(gameAudioVolume.toDouble())
     }
 
     fun closePeerConnectionPreservingLocalMedia() {

@@ -180,7 +180,7 @@ class MainActivity : ComponentActivity() {
     private var keepVoice = false
     private val voice: VoiceChatManager? by lazy {
         if (!BuildConfig.VOICE_CHAT_ENABLED) null
-        else VoiceChatManager(this) { state -> voiceUi = state; VoiceChatService.publish(state); followGameLevel(state) }.also { voiceSettings = it.settings }
+        else VoiceChatManager(this, onGameVolume = { clientRtc.setGameAudioVolume(it) }) { state -> voiceUi = state; VoiceChatService.publish(state); followGameLevel(state) }.also { voiceSettings = it.settings }
     }
     private var controllerTestDisplayState by mutableStateOf(ControllerInputState())
     private var logicalControllerState = ControllerInputState()
@@ -542,7 +542,7 @@ class MainActivity : ComponentActivity() {
                     if (keepScreenAwake && sessionActive) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-                LaunchedEffect(menuMusicEnabled, mode, introVisible, onboardingVisible, sessionActive, sessionStarting, joinSessionState) {
+                LaunchedEffect(menuMusicEnabled, mode, introVisible, onboardingVisible, sessionActive, sessionStarting, joinSessionState, voiceUi.enabled) {
                     syncMenuMusic()
                 }
             }
@@ -558,7 +558,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun syncMenuMusic() {
-        val normalMenuVisible = !introVisible &&
+        val normalMenuVisible = !introVisible && !voiceUi.enabled &&
             !onboardingVisible &&
             mode != "disconnecting" &&
             !joinSessionState.showsActiveSession
@@ -1096,7 +1096,7 @@ class MainActivity : ComponentActivity() {
                 gameAudioEnabled = enabled; hostRtc.setGameAudioEnabled(enabled); clientRtc.setGameAudioEnabled(enabled)
             }
             Text("Volume ${(gameAudioVolume * 100).toInt()}%", color = mutedText)
-            Slider(value = gameAudioVolume, onValueChange = { gameAudioVolume = it; clientRtc.setGameAudioVolume(it); voice?.setGameVolume(it) }, enabled = gameAudioEnabled, colors = SliderDefaults.colors(thumbColor = neonGreen, activeTrackColor = neonGreen))
+            Slider(value = gameAudioVolume, onValueChange = { gameAudioVolume = it; chooseGameVolume(it) }, enabled = gameAudioEnabled, colors = SliderDefaults.colors(thumbColor = neonGreen, activeTrackColor = neonGreen))
             SettingInfo("Capture", friendlyAudioStatus())
             NeonButton("BACK TO SESSION MENU", filled = false) { sessionGameAudioOpen = false; sessionMenuOpen = true }
         }
@@ -1118,12 +1118,13 @@ class MainActivity : ComponentActivity() {
                     android.widget.Toast.makeText(this, "This device does not offer floating buttons. Use the notification instead.", android.widget.Toast.LENGTH_LONG).show()
                 }
             },
-            gameVolume = if (mode == "client") ({ value -> gameAudioVolume = value; clientRtc.setGameAudioVolume(value); manager.setGameVolume(value) }) else null
+            gameVolume = if (mode == "client") ({ value -> gameAudioVolume = value; chooseGameVolume(value) }) else null
         ), neonGreen, voiceNames(), gameAudioVolume, voiceKeyBinding, host = mode == "host",
             talkKeyName = if (voiceSettings.pushToTalkKey == 0) "None" else KeyEvent.keyCodeToString(voiceSettings.pushToTalkKey).removePrefix("KEYCODE_").removePrefix("BUTTON_").replace('_', ' '),
             onBack = { closeVoicePanel(); sessionMenuOpen = sessionActive })
     }
 
+    private fun chooseGameVolume(value: Float) { val manager = voice; if (manager != null) manager.setGameVolume(value) else clientRtc.setGameAudioVolume(value) }
     private fun voiceNames(): Map<Int, String> = if (mode == "host") hostDisplayNames else mapOf(RemotePlayerSlots.HOST to "Host")
     private fun openVoicePanel() { sessionMenuOpen = false; voicePanelOpen = true; sessionBackCallback.isEnabled = true; voice?.showMeter(true) }
     private fun closeVoicePanel() { if (voicePanelOpen) { voicePanelOpen = false; voiceKeyBinding = false; sessionBackCallback.isEnabled = sessionActive; voice?.showMeter(false) } }
@@ -2770,7 +2771,7 @@ class MainActivity : ComponentActivity() {
         keepVoice = false
         followingGameLevel = false
         hostRtc.setGameLevelListener(null); clientRtc.setGameLevelListener(null)
-        voice?.setGameVolume(1f)
+        chooseGameVolume(1f)
     }
 
     private fun gameStruggles(update: BetaDiagnostics) = update.videoBottleneck == "BANDWIDTH LIMITED" || (update.recentPacketLossPercent ?: 0.0) >= 3.0

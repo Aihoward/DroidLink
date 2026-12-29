@@ -15,8 +15,8 @@ android {
         applicationId = "com.droidlink.app.stable"
         minSdk = 29
         targetSdk = 37
-        versionCode = 50
-        versionName = "4.2-alpha1"
+        versionCode = 51
+        versionName = "4.2-alpha2"
         // Voice chat. false removes it from the app completely: no button, no messages, no audio code.
         buildConfigField("boolean", "VOICE_CHAT_ENABLED", "true")
 

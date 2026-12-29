@@ -78,3 +78,13 @@ def test_cost_per_frame():
     mic = talk()[0]; d = LIB.vd_create(); buf = (C.c_float * N)(*(mic[SR:SR + N] * 32767)); t = time.perf_counter()
     for _ in range(3000): LIB.vd_process(d, buf)
     ms = (time.perf_counter() - t) / 3; LIB.vd_destroy(d); report(ms_per_10ms_frame=round(ms, 3)); assert ms < 1
+
+def test_game_sound_is_low_between_words():
+    """While a player talks the gate is open. Game sound left over by the echo canceller must stay far below the voice."""
+    x, m = talk(gap=.25); s = len(x) / SR; game = music(s, -14)[:len(x)]
+    for coupling in (-30, -38):
+        o, op, _ = run(level(x, -28) + speaker_to_mic(game, coupling, 70), ref=game)
+        f = o.reshape(-1, N); e = 10 * np.log10(np.mean(f ** 2, 1) + 1e-12); near = m[:len(op) - DELAY]
+        words = e[DELAY:][near]; pauses = e[DELAY:][~near & (op[DELAY:] == 1)]
+        gap = np.mean(10 ** (words / 10)) / np.mean(10 ** (pauses / 10)); gap = 10 * np.log10(gap)
+        report(leak=coupling, voice_db=round(10 * np.log10(np.mean(10 ** (words / 10))), 1), voice_over_game_db=round(gap, 1), kept=round(kept(op, m), 3)); assert gap > 20 and kept(op, m) > .93

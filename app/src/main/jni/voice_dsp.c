@@ -30,6 +30,7 @@ struct VoiceDsp {
   float coupling_db;
   int button;
   int learned; /* frames used to learn the coupling, up to three seconds */
+  int quiet; /* frames in a row without speech */
   int playing; /* this device played sound a moment ago */
   /* shared with other threads */
   _Atomic int noise, sensitivity, gate, guard, agc, button_pending, reset_pending;
@@ -52,7 +53,7 @@ static void clear_state(VoiceDsp *d) {
   memset(d->line, 0, sizeof(d->line));
   d->line_pos = 0; d->history = 0; d->hold = 0; d->gate_gain = 0; d->gain_db = 0;
   for (int i = 0; i < REF_FRAMES; i++) d->ref[i] = -60.f;
-  d->ref_pos = 0; d->button = 0; d->playing = 0; d->learned = 0; d->lag = -1;
+  d->ref_pos = 0; d->button = 0; d->playing = 0; d->quiet = 0; d->learned = 0; d->lag = -1;
   d->mic_mean = -60.f; d->ref_mean = -60.f; d->mic_var = 0; d->ref_var = 0;
   memset(d->cov, 0, sizeof(d->cov));
   /* Start by assuming a noticeable echo, then learn the real figure while nobody speaks. */
@@ -169,8 +170,8 @@ void vd_process(VoiceDsp *d, float *x) {
   /* 3. Even out quiet and loud voices, slowly, and only while the person speaks. */
   if (atomic_load(&d->agc)) {
     if (open && speech > 0.6f && level > floor_db && !echo) {
-      float want = -21.f - level;
-      if (want > 15.f) want = 15.f;
+      float want = -15.f - level;
+      if (want > 20.f) want = 20.f;
       if (want < -12.f) want = -12.f;
       float step = want - d->gain_db;
       d->gain_db += step > 0.f ? fminf(step, 0.06f) : fmaxf(step, -0.30f);
@@ -183,8 +184,11 @@ void vd_process(VoiceDsp *d, float *x) {
   memcpy(out, slot, sizeof(out));
   memcpy(slot, y, sizeof(y));
   d->line_pos = (d->line_pos + 1) % LOOKAHEAD;
-  float target = open ? 1.f : 0.f;
-  float step = open ? 1.f / 240.f : -1.f / 2400.f; /* 5 ms in, 50 ms out */
+  /* Between words the gate stays open so nothing is cut, but what is left then is mostly the game or the room. Turn it
+   * down. Decided on the newest frame, so it is back to full before the next word leaves the delay line. */
+  d->quiet = speech < 0.25f || echo ? d->quiet + 1 : 0;
+  float target = !open ? 0.f : use_gate == VD_GATE_AUTO && noise == VD_NOISE_STANDARD && d->quiet > LOOKAHEAD + 1 ? 0.12f : 1.f;
+  float step = target > d->gate_gain ? 1.f / 240.f : -1.f / 2400.f; /* 5 ms in, 50 ms out */
   float gain = powf(10.f, d->gain_db / 20.f);
   for (int i = 0; i < VD_FRAME; i++) {
     if (d->gate_gain != target) {
@@ -192,8 +196,8 @@ void vd_process(VoiceDsp *d, float *x) {
       if ((step > 0 && d->gate_gain > target) || (step < 0 && d->gate_gain < target)) d->gate_gain = target;
     }
     float v = out[i] * gain * d->gate_gain, a = fabsf(v);
-    /* Rounds peaks above -3 dBFS instead of clipping them. */
-    if (a > 23000.f) { v = copysignf(23000.f + 9000.f * tanhf((a - 23000.f) / 9000.f), v); }
+    /* Rounds loud peaks instead of clipping them, so quiet voices can be raised enough to be heard over a game. */
+    if (a > 16000.f) { v = copysignf(16000.f + 14500.f * tanhf((a - 16000.f) / 14500.f), v); }
     x[i] = v;
   }
 

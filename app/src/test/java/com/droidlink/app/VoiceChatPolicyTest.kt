@@ -143,6 +143,19 @@ class VoiceChatPolicyTest {
         assertTrue(VoiceEchoCheck.describe(-60f, -62f, true).startsWith("Good")); assertTrue(VoiceEchoCheck.describe(-60f, -48f, true).startsWith("Fair")); assertTrue(VoiceEchoCheck.describe(-60f, -25f, true).startsWith("Strong"))
     }
 
+    @Test fun voicesStayLouderThanTheGame() {
+        assertEquals(1f, VoicePriority.gameShare(true, false, true)); assertEquals(1f, VoicePriority.gameShare(false, true, true))
+        assertTrue(VoicePriority.gameShare(true, true, true) < VoicePriority.gameShare(true, true, false))
+        var share = 1f; var steps = 0
+        while (share > VoicePriority.TALKING) { share = VoicePriority.step(share, VoicePriority.TALKING); steps++ }
+        assertEquals(VoicePriority.TALKING, share); assertTrue("$steps steps down", steps <= 4)
+        steps = 0; while (share < 1f) { share = VoicePriority.step(share, 1f); steps++ }
+        assertEquals(1f, share); assertTrue("$steps steps up", steps in 10..20)
+        val db = { index: Int -> (index - 15) * 3f }
+        assertEquals(12, VoicePriority.lowerIndex(15, db)); assertEquals(1, VoicePriority.lowerIndex(3, db)); assertEquals(1, VoicePriority.lowerIndex(1, db)); assertEquals(0, VoicePriority.lowerIndex(0, db))
+        assertEquals(1f, VoicePriority.boost(0f)); assertTrue(VoicePriority.boost(9f) in 1.2f..1.6f)
+    }
+
     @Test fun menuAndMovementButtonsCannotBecomeTheTalkButton() {
         listOf(0, 4, 19, 22, 108).forEach { assertFalse(VoicePolicy.validTalkKey(it)) }; assertTrue(VoicePolicy.validTalkKey(106))
         assertEquals(VoiceSettings.MAX_VOLUME, VoiceSettings(volume = 9f).normalized().volume); assertEquals(1f, VoiceSettings(volume = Float.NaN).normalized().volume)

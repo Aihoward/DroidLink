@@ -64,6 +64,9 @@ class VoiceActions(
             Title("VOLUME", accent)
             VoiceSlider("Voice ${(settings.volume * 100).toInt()}%", settings.volume, 0f..VoiceSettings.MAX_VOLUME, accent) { actions.change(settings.copy(volume = it)) }
             actions.gameVolume?.let { VoiceSlider("Game ${(gameVolume * 100).toInt()}%", gameVolume, 0f..1f, accent, it) }
+            Toggle("Voices louder than the game", settings.priority, accent) { actions.change(settings.copy(priority = it)) }
+            Text(if (host) "While voice is connected, this lowers your device's media volume and puts it back afterwards. The other players' game volume is not affected."
+                else "Halves the game while voice is connected, and lowers it more while someone talks.", color = Muted, fontSize = 12.sp)
             Line("Sound output", state.output, Muted)
         }
         Card {
