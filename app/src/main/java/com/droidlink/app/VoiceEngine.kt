@@ -47,7 +47,7 @@ class VoiceEngine(
                     .apply { isAccessible = true }.invoke(input, false)
                 it.setMicrophoneMute(false)
             }
-        val builder = PeerConnectionFactory.builder().setAudioDeviceModule(adm).setFieldTrials(bufferTrial)
+        val builder = PeerConnectionFactory.builder().setAudioDeviceModule(adm)
         if (dsp != null) builder.setAudioProcessingFactory(processing(dsp))
         factory = builder.createPeerConnectionFactory()
         source = factory.createAudioSource(MediaConstraints().apply {
@@ -295,8 +295,6 @@ class VoiceEngine(
 
     companion object {
         private const val TAG = "DroidLink"
-        /** Tests compare other values. */
-        @Volatile internal var bufferTrial = VoicePolicy.BUFFER_TRIAL
         // WebRTC keeps one external processing object per app process. It is created with the first voice chat, reused,
         // and never given to the game's factory: it would reduce the game's stereo sound to mono.
         private val processing by lazy { ExternalAudioProcessingFactory() }

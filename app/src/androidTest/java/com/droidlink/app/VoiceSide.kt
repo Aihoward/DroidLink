@@ -57,7 +57,6 @@ class VoicePair {
         val end = SystemClock.elapsedRealtime() + 15_000
         while (host.link.state != VoiceLinkState.CONNECTED || joiner.link.state != VoiceLinkState.CONNECTED) { check(SystemClock.elapsedRealtime() < end); SystemClock.sleep(20) }
     }
-    fun stats() { handler.post { joiner.media.refreshStats() } }
     fun bitrate(bps: Int) { handler.post { host.media.setBitrate(bps); joiner.media.setBitrate(bps) } }
     fun close() {
         handler.post { host.link.close(); joiner.link.close(); host.engine.dispose(); joiner.engine.dispose(); dsp.release(); thread.quitSafely() }

@@ -37,7 +37,7 @@ run() {
 }
 
 run 180 "$PKG.SidewaysTypingTest,$PKG.ScreenRestartTest"
-run 300 "$PKG.VoiceChatTest"
+run 300 "$PKG.VoiceChatTest,$PKG.VoiceScreensTest"
 adb logcat -d -s VoiceChatTest:I | grep -o "VOICE_RESULT .*"
 run 600 "$PKG.FriendsRoomTest,$PKG.FriendsSmokeTest"
 [ "${PICTURES:-0}" = 1 ] && adb logcat -d -s ScreenPicture:I | grep -o "PIC .*"

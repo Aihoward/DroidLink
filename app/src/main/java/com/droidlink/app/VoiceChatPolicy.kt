@@ -44,6 +44,8 @@ data class VoiceUi(
     val output: String = "Speaker",
     val loudEcho: Boolean = false,
     val rttMs: Int? = null,
+    val bufferMs: Int? = null,
+    val concealedPercent: Float? = null,
     val testing: Boolean = false,
     val inputDb: Float = -100f,
     val gateOpen: Boolean = false,
@@ -114,16 +116,14 @@ object VoicePolicy {
         sdp.contains("m=audio") && !sdp.contains("m=video") && !sdp.contains("m=application") && !sdp.contains('\u0000')
 
     const val PACKET_MS = 20
-    /** How much network variation the receive buffer covers. Only for the voice engine; the game's sound keeps WebRTC's default. */
-    const val BUFFER_TRIAL = ""
 
     /** Mono speech in short packets, repair data for lost packets, and almost no traffic during silence. */
-    fun tuneOpus(original: String, packetMs: Int = PACKET_MS): String {
+    fun tuneOpus(original: String): String {
         val sdp = original.replace(Regex("a=(ptime|maxptime):[^\r\n]*\r?\n"), "")
         val payload = Regex("a=rtpmap:(\\d+) opus/48000", RegexOption.IGNORE_CASE).find(sdp)?.groupValues?.get(1) ?: return original
         val wanted = "minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=32000"
         val line = Regex("a=fmtp:$payload [^\r\n]*")
-        val format = "a=fmtp:$payload $wanted\r\na=ptime:$packetMs"
+        val format = "a=fmtp:$payload $wanted\r\na=ptime:$PACKET_MS"
         return if (line.containsMatchIn(sdp)) line.replace(sdp, format)
         else sdp.replace(Regex("(a=rtpmap:$payload [^\r\n]*)"), "$1\r\n$format")
     }

@@ -103,6 +103,8 @@ class VoiceActions(
             Toggle("Use Bluetooth headset microphone", settings.bluetoothMic, accent) { actions.change(settings.copy(bluetoothMic = it)) }
             Text("Most Bluetooth headsets lower the game's sound to phone quality while their microphone is on. Off uses this device's microphone.", color = Muted, fontSize = 12.sp)
             state.rttMs?.let { Line("Voice ping", "$it ms", Muted) }
+            state.bufferMs?.let { Line("Receive buffer", "$it ms", Muted) }
+            state.concealedPercent?.let { Line("Repaired sound", "%.1f%%".format(it), Muted) }
         }
         Action("BACK TO SESSION MENU", accent, filled = false, onClick = onBack)
     }

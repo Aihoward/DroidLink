@@ -317,7 +317,7 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
             peer.media?.let { it.refreshStats(); it.setBitrate(VoicePolicy.bitrateBps(gameConstrained, it.lossPercent, it.rttMs)) }
         }
         if (ticks % 300 == 0) dsp?.levels()?.let { // Levels only. Sound is never logged or stored.
-            Log.d(TAG, "VOICE_HEALTH: mic=${published.mic} inputDb=${it.inputDb} couplingDb=${it.couplingDb} frames=${it.frames} processing=${dsp?.working} peers=${peers.mapValues { p -> p.value.link.state }}")
+            Log.d(TAG, "VOICE_HEALTH: mic=${published.mic} inputDb=${it.inputDb} couplingDb=${it.couplingDb} frames=${it.frames} processing=${dsp?.working} rttMs=${published.rttMs} bufferMs=${peers.values.map { p -> p.media?.bufferMs?.toInt() }} concealed=${peers.values.map { p -> p.media?.concealedPercent }} peers=${peers.mapValues { p -> p.value.link.state }}")
         }
         update()
     }
@@ -338,6 +338,9 @@ class VoiceChatManager(context: Context, private val onChange: (VoiceUi) -> Unit
             output = output,
             loudEcho = mic == MicState.LIVE && !headphones && (levels?.couplingDb ?: -100f) > -12f,
             rttMs = peers.values.mapNotNull { it.media?.rttMs }.maxOrNull()?.toInt(),
+            // Shown only in the panel, and refreshed every three seconds.
+            bufferMs = if (meter) peers.values.mapNotNull { it.media?.bufferMs }.maxOrNull()?.toInt() else null,
+            concealedPercent = if (meter) peers.values.mapNotNull { it.media?.concealedPercent }.maxOrNull()?.toFloat() else null,
             testing = tester != null,
             inputDb = if (meter && levels != null && (mic == MicState.LIVE || tester != null)) levels.inputDb else -100f,
             gateOpen = meter && levels?.open == true,

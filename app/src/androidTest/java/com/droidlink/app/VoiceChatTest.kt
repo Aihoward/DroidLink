@@ -72,25 +72,6 @@ class VoiceChatTest {
         thread.join(5_000); assertFalse(thread.isAlive)
     }
 
-    /** Compares receive buffer settings, with speech starting out of silence as in a real conversation. */
-    @Test fun receiveBufferAndDelay() {
-        fun trial(q: String) = "WebRTC-Audio-NetEqDelayManagerConfig/quantile:$q,forget_factor:0.983,start_forget_weight:2,resample_interval_ms:500/"
-        for ((name, trial) in listOf("default" to "", "q95" to trial("0.95"), "q90" to trial("0.90"), "q80" to trial("0.80"), "default" to "", "q90" to trial("0.90"), "q80" to trial("0.80"))) {
-            VoiceEngine.bufferTrial = trial
-            val pair = VoicePair()
-            try {
-                waitFor("sound") { pair.joiner.heard > -40f }
-                val delays = (1..12).map {
-                    pair.host.tone.on = false; waitFor("silence") { pair.joiner.heard < -60f }; Thread.sleep(300L + it * 7)
-                    val start = SystemClock.elapsedRealtime(); pair.host.tone.on = true
-                    waitFor("tone") { pair.joiner.heardAt >= start && pair.joiner.heard > -40f }; pair.joiner.heardAt - start
-                }.sorted()
-                pair.stats(); Thread.sleep(1_500); pair.stats(); Thread.sleep(300)
-                result("buffer=$name delay_ms median=${delays[6]} min=${delays.first()} max=${delays.last()} jitter_buffer_ms=${pair.joiner.media.bufferMs?.toInt()} concealed=%.2f%%".format(pair.joiner.media.concealedPercent) + "")
-            } finally { pair.close(); VoiceEngine.bufferTrial = VoicePolicy.BUFFER_TRIAL }
-        }
-    }
-
     @Test fun startingAndStoppingManyTimesLeavesNothingBehind() {
         fun cycle() {
             val dsp = VoiceDsp(); val engine = VoiceEngine(context, TestTone(440.0), dsp, false) {}
