@@ -9,7 +9,7 @@
 | State | Implemented. Compiled with SDK 37. Unit, emulator and sound-processing tests pass. Alpha 1 tested by the owner with a remote player: 9 out of 10. Alpha 2 answers that feedback and is not tested on devices. |
 | Read first | `development/v4.2/VOICE_CHAT.md` |
 | Next action | Owner runs `development/v4.2/DEVICE_TEST_CHECKLIST.md`. Fix findings, starting with echo and delay. |
-| Signed APK | Built on the owner's Mac on 28 December 2026 from `da026c3`, in `DroidLink-4.1/voice-chat-4.2-alpha1/release-output/`. SHA-256 `333b3b078a05aac63e1d8b31f4982c9360927f9ddf8222f565613f82b400e4f0`. Signed with the 4.0 key, not installed or published. |
+| Signed APKs | Built on the owner's Mac on 28 December 2026 with the 4.0 key. Alpha 1 from `da026c3`, published as pre-release `v4.2-alpha1`. Alpha 2 from `480d220`, in `DroidLink-4.1/voice-chat-4.2-alpha2/release-output/`, SHA-256 `1457642ebf2338f6c5dae6023ad64a95f961f7b9a4d39b577ece8e2527ca6447`, waiting for the owner to publish it. |
 | Needs approval | Release or pre-release, merge to `main`, any server change, any announcement |
 
 ## 4.1
